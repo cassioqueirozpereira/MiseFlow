@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796998017726,
+      "tag": "0000_0001_initial_miseflow_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796999757100,
+      "tag": "0001_0002_auth_rate_limits",
+      "breakpoints": true
+    }
+  ]
+}

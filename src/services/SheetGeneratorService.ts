@@ -1,0 +1,568 @@
+import { calculationEngine } from '@/engine/CalculationEngine';
+import type {
+  AppSettingsCatalog,
+  CalculationContext,
+  ColdChamberChecklistItem,
+  ColdChamberSection,
+  Dish,
+  DryChecklistItem,
+  DrySection,
+  EventContractSnapshot,
+  EventOperationalSheets,
+  EventVariables,
+  FinalConferenceSheet,
+  HortifrutiChecklistItem,
+  MeatCutCatalogItem,
+  MeatSheetItem,
+  Preparation,
+  Product,
+  ProductionSheetItem,
+  TablewareCategory,
+  TablewareSheetItem,
+  WaiterDrinkItem,
+  WaiterSetupSheet,
+} from '@/types';
+
+export interface SheetGenerationInput {
+  eventId: string;
+  adultsCount: number;
+  childrenCount: number;
+  specialGuestsCount: number;
+  staffGuestsCount: number;
+  notes?: string;
+  contractSnapshot: EventContractSnapshot;
+  variables: EventVariables;
+  previousSheets?: EventOperationalSheets;
+  timestamp?: string;
+}
+
+export interface SheetCatalogContext {
+  settings: AppSettingsCatalog;
+  products: Product[];
+  preparations: Preparation[];
+  meatCuts: MeatCutCatalogItem[];
+  dishes: Dish[];
+}
+
+function getUnitLabel(settings: AppSettingsCatalog, unitId: string): string {
+  return settings.units.find((u) => u.id === unitId)?.code ?? unitId.toUpperCase();
+}
+
+function resolveSelectedDishes(snapshot: EventContractSnapshot, allDishes: Dish[]): Dish[] {
+  const dishMap = new Map(allDishes.map((d) => [d.id, d]));
+  const selectedIds = new Set<string>();
+
+  for (const rule of snapshot.categoryRules) {
+    if (rule.fixedDishIds) {
+      for (const fixedId of rule.fixedDishIds) {
+        if (!snapshot.removedDishIds.includes(fixedId)) {
+          selectedIds.add(fixedId);
+        }
+      }
+    }
+  }
+
+  for (const sel of snapshot.selections) {
+    if (!snapshot.removedDishIds.includes(sel.selectedDishId)) {
+      selectedIds.add(sel.selectedDishId);
+    }
+  }
+
+  return Array.from(selectedIds)
+    .map((id) => dishMap.get(id))
+    .filter((d): d is Dish => Boolean(d));
+}
+
+export function generateOperationalSheets(
+  input: SheetGenerationInput,
+  catalog: SheetCatalogContext
+): EventOperationalSheets {
+  const nowIso = input.timestamp ?? new Date().toISOString();
+  const prev = input.previousSheets;
+
+  const calcContext: CalculationContext = {
+    eventId: input.eventId,
+    adultsCount: input.adultsCount,
+    childrenCount: input.childrenCount,
+    specialGuestsCount: input.specialGuestsCount,
+    staffGuestsCount: input.staffGuestsCount,
+    publicProfileId: input.variables.publicProfileId,
+    climateId: input.variables.climateId,
+    periodId: input.variables.periodId,
+    safetyMarginPercent: input.variables.customSafetyMarginPercent ?? 0,
+    specialNotes: input.notes,
+  };
+
+  const selectedDishes = resolveSelectedDishes(input.contractSnapshot, catalog.dishes);
+  const prepMap = new Map(catalog.preparations.map((p) => [p.id, p]));
+  const productMap = new Map(catalog.products.map((p) => [p.id, p]));
+
+  // Mapear preparações e produtos vinculados ao cardápio selecionado
+  const prepToDishes = new Map<string, Dish[]>();
+  const productToDishes = new Map<string, Dish[]>();
+  const meatToDishes = new Map<string, Dish[]>();
+
+  for (const dish of selectedDishes) {
+    for (const prepId of dish.preparationIds) {
+      const list = prepToDishes.get(prepId) ?? [];
+      list.push(dish);
+      prepToDishes.set(prepId, list);
+
+      const prep = prepMap.get(prepId);
+      if (prep?.linkedProductIds) {
+        for (const prodId of prep.linkedProductIds) {
+          const pList = productToDishes.get(prodId) ?? [];
+          pList.push(dish);
+          productToDishes.set(prodId, pList);
+        }
+      }
+      if (prep?.linkedMeatIds) {
+        for (const mId of prep.linkedMeatIds) {
+          const mList = meatToDishes.get(mId) ?? [];
+          mList.push(dish);
+          meatToDishes.set(mId, mList);
+        }
+      }
+    }
+    for (const prodId of dish.directProductIds) {
+      const pList = productToDishes.get(prodId) ?? [];
+      pList.push(dish);
+      productToDishes.set(prodId, pList);
+    }
+    for (const meatId of dish.meatIds) {
+      const mList = meatToDishes.get(meatId) ?? [];
+      mList.push(dish);
+      meatToDishes.set(meatId, mList);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 5.1 FICHA DE PRODUÇÃO
+  // --------------------------------------------------------------------------
+  const prevProdMap = new Map((prev?.production ?? []).map((i) => [i.preparationId, i]));
+  const production: ProductionSheetItem[] = [];
+
+  for (const [prepId, linkedDishes] of prepToDishes.entries()) {
+    const prep = prepMap.get(prepId);
+    if (!prep || !prep.active) continue;
+    const prevItem = prevProdMap.get(prepId);
+    const uniqueDishes = Array.from(new Map(linkedDishes.map((d) => [d.id, d])).values());
+
+    production.push({
+      id: prevItem?.id ?? `${input.eventId}_sheet_prod_${prepId}`,
+      preparationId: prep.id,
+      name: prep.name,
+      category: prep.category,
+      contextNote: uniqueDishes.map((d) => d.name).join(' · '),
+      requiresPanType: prep.requiresPanType,
+      sourceDishIds: uniqueDishes.map((d) => d.id),
+      quantity: calculationEngine.resolveQuantity(
+        'preparation',
+        prep.id,
+        prep.defaultUnitId,
+        calcContext
+      ),
+      unitLabel: getUnitLabel(catalog.settings, prep.defaultUnitId),
+      responsible: prevItem?.responsible ?? '',
+      status: prevItem?.status ?? 'pendente',
+      notes: prevItem?.notes ?? prep.notes,
+    });
+  }
+
+  // Preservar itens manuais extras adicionados na produção pelo chefe
+  for (const prevItem of prev?.production ?? []) {
+    if (prevItem.sourceDishIds.length === 0 && !prepToDishes.has(prevItem.preparationId)) {
+      production.push(prevItem);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 5.2 FICHA DE CARNES
+  // --------------------------------------------------------------------------
+  const prevMeatMap = new Map((prev?.meats ?? []).map((i) => [i.meatCutId, i]));
+  const meats: MeatSheetItem[] = catalog.meatCuts
+    .filter((m) => m.active)
+    .map((cut) => {
+      const prevItem = prevMeatMap.get(cut.id);
+      const linkedDishes = Array.from(
+        new Map((meatToDishes.get(cut.id) ?? []).map((d) => [d.id, d])).values()
+      );
+      return {
+        id: prevItem?.id ?? `${input.eventId}_sheet_meat_${cut.id}`,
+        meatCutId: cut.id,
+        productId: cut.productId,
+        name: cut.name,
+        unitId: cut.defaultUnitId,
+        unitLabel: cut.unitLabel,
+        contextNote:
+          linkedDishes.length > 0
+            ? linkedDishes.map((d) => d.name).join(' · ')
+            : undefined,
+        sourceDishIds: linkedDishes.map((d) => d.id),
+        quantity: calculationEngine.resolveQuantity(
+          'meat',
+          cut.id,
+          cut.defaultUnitId,
+          calcContext
+        ),
+        temperar: prevItem?.temperar ?? (linkedDishes.length > 0 ? cut.defaultTemperar : false),
+        levarGrelhado: prevItem?.levarGrelhado ?? cut.defaultLevarGrelhado,
+        levarReserva:
+          prevItem?.levarReserva ?? (linkedDishes.length > 0 ? cut.defaultLevarReserva : false),
+        notes: prevItem?.notes ?? cut.notes,
+      };
+    });
+
+  // --------------------------------------------------------------------------
+  // 5.3 CHECKLIST INSUMOS SECOS + ACESSÓRIOS + ESPORÁDICOS
+  // --------------------------------------------------------------------------
+  const prevDryMap = new Map((prev?.dryGoods ?? []).map((i) => [i.productId, i]));
+  const dryGoods: DryChecklistItem[] = [];
+
+  for (const prod of catalog.products) {
+    if (!prod.active) continue;
+    let section: DrySection | null = null;
+    if (prod.sheetTags.includes('seco')) section = 'insumos_secos';
+    else if (prod.sheetTags.includes('acessorios')) section = 'acessorios';
+    else if (prod.sheetTags.includes('esporadicos')) section = 'esporadicos';
+    if (!section) continue;
+
+    const prevItem = prevDryMap.get(prod.id);
+    const linkedDishes = Array.from(
+      new Map((productToDishes.get(prod.id) ?? []).map((d) => [d.id, d])).values()
+    );
+
+    const fixedOverride =
+      prod.id === 'prod_teflon_azul'
+        ? { amount: 1, reason: '1 unidade por festa (regra da ficha original)' }
+        : undefined;
+
+    dryGoods.push({
+      id: prevItem?.id ?? `${input.eventId}_sheet_dry_${prod.id}`,
+      productId: prod.id,
+      name: prod.name,
+      section,
+      unitId: prod.defaultUnitId,
+      unitLabel: getUnitLabel(catalog.settings, prod.defaultUnitId),
+      portionSpec: prod.portionSpec,
+      selectedVariant: prevItem?.selectedVariant ?? prod.variantOptions?.[0],
+      sourceDishIds: linkedDishes.map((d) => d.id),
+      quantity: calculationEngine.resolveQuantity(
+        'product',
+        prod.id,
+        prod.defaultUnitId,
+        calcContext,
+        fixedOverride
+      ),
+      separated: prevItem?.separated ?? false,
+      checked: prevItem?.checked ?? false,
+      notes:
+        prevItem?.notes ??
+        (linkedDishes.length > 0
+          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
+          : prod.notes),
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5.4 CHECKLIST CÂMARA FRIA (ÚMIDOS, BEBIDAS E GELO)
+  // --------------------------------------------------------------------------
+  const prevColdMap = new Map((prev?.coldChamber ?? []).map((i) => [i.productId, i]));
+  const coldChamber: ColdChamberChecklistItem[] = [];
+
+  for (const prod of catalog.products) {
+    if (!prod.active || !prod.sheetTags.includes('camara_fria')) continue;
+    const prevItem = prevColdMap.get(prod.id);
+    const linkedDishes = Array.from(
+      new Map((productToDishes.get(prod.id) ?? []).map((d) => [d.id, d])).values()
+    );
+
+    let section: ColdChamberSection = 'insumos_umidos';
+    if (prod.id === 'prod_gelo') section = 'gelo';
+    else if (prod.category === 'bebidas') section = 'bebidas';
+
+    coldChamber.push({
+      id: prevItem?.id ?? `${input.eventId}_sheet_cold_${prod.id}`,
+      productId: prod.id,
+      name: prod.name,
+      section,
+      unitId: prod.defaultUnitId,
+      unitLabel: getUnitLabel(catalog.settings, prod.defaultUnitId),
+      portionSpec: prod.portionSpec,
+      selectedVariant: prevItem?.selectedVariant ?? prod.variantOptions?.[0],
+      sourceDishIds: linkedDishes.map((d) => d.id),
+      quantity: calculationEngine.resolveQuantity(
+        'product',
+        prod.id,
+        prod.defaultUnitId,
+        calcContext
+      ),
+      separated: prevItem?.separated ?? false,
+      checked: prevItem?.checked ?? false,
+      notes:
+        prevItem?.notes ??
+        (linkedDishes.length > 0
+          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
+          : prod.notes),
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 4.x FICHA STRAPASSON (HORTIFRÚTI)
+  // --------------------------------------------------------------------------
+  const prevHortiMap = new Map((prev?.hortifruti ?? []).map((i) => [i.productId, i]));
+  const hortifruti: HortifrutiChecklistItem[] = [];
+
+  for (const prod of catalog.products) {
+    if (!prod.active || !prod.sheetTags.includes('hortifruti_strapasson')) continue;
+    const prevItem = prevHortiMap.get(prod.id);
+    const linkedDishes = Array.from(
+      new Map((productToDishes.get(prod.id) ?? []).map((d) => [d.id, d])).values()
+    );
+
+    hortifruti.push({
+      id: prevItem?.id ?? `${input.eventId}_sheet_hf_${prod.id}`,
+      productId: prod.id,
+      name: prod.name,
+      supplier: 'STRAPASSON',
+      unitId: prod.defaultUnitId,
+      unitLabel: getUnitLabel(catalog.settings, prod.defaultUnitId),
+      sourceDishIds: linkedDishes.map((d) => d.id),
+      quantity: calculationEngine.resolveQuantity(
+        'product',
+        prod.id,
+        prod.defaultUnitId,
+        calcContext
+      ),
+      separated: prevItem?.separated ?? false,
+      checked: prevItem?.checked ?? false,
+      notes:
+        prevItem?.notes ??
+        (linkedDishes.length > 0
+          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
+          : undefined),
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5.5 FICHA DE LOUÇAS E UTENSÍLIOS
+  // --------------------------------------------------------------------------
+  const prevTablewareMap = new Map((prev?.tableware ?? []).map((i) => [i.productId, i]));
+  const tableware: TablewareSheetItem[] = [];
+
+  for (const prod of catalog.products) {
+    if (!prod.active || !prod.sheetTags.includes('loucas')) continue;
+    const prevItem = prevTablewareMap.get(prod.id);
+    const category = (prod.subcategory as TablewareCategory | undefined) ?? 'outros';
+
+    tableware.push({
+      id: prevItem?.id ?? `${input.eventId}_sheet_louca_${prod.id}`,
+      productId: prod.id,
+      name: prod.name,
+      category,
+      unitId: prod.defaultUnitId,
+      unitLabel: getUnitLabel(catalog.settings, prod.defaultUnitId),
+      selectedVariant: prevItem?.selectedVariant ?? prod.variantOptions?.[0],
+      quantityNeeded: calculationEngine.resolveQuantity(
+        'tableware',
+        prod.id,
+        prod.defaultUnitId,
+        calcContext
+      ),
+      quantitySeparated: prevItem?.quantitySeparated ?? null,
+      checked: prevItem?.checked ?? false,
+      notes: prevItem?.notes ?? prod.notes,
+      isStandardItem: prod.notes === 'padrão',
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5.6 FICHA DE MONTAGEM DE GARÇONS
+  // --------------------------------------------------------------------------
+  const isEvangelical = input.variables.publicProfileId === 'perfil_evangelico';
+  const hasFlavoredWater = selectedDishes.some((d) => d.id === 'dish_agua_saborizada');
+  const hasIcedTea = selectedDishes.some((d) => d.id === 'dish_cha_gelado');
+  const hasCoffeeTable = selectedDishes.some((d) => d.courseCategory === 'mesa_cafe');
+  const lateNightDish = selectedDishes.find((d) => d.courseCategory === 'lanche_madrugada');
+  const dessertDish = selectedDishes.find((d) => d.courseCategory === 'sobremesa');
+  const totalGuests = input.adultsCount + input.childrenCount + input.specialGuestsCount;
+
+  const defaultDrinks: WaiterDrinkItem[] = [
+    { id: `${input.eventId}_wdrink_cerveja`, productId: 'prod_beb_cerveja', name: 'CERVEJA', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_cerveja', 'unid', calcContext), hasOperator: false },
+    { id: `${input.eventId}_wdrink_chopp`, productId: 'prod_beb_chopp', name: 'CHOPP', included: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_chopp', 'l', calcContext) },
+    { id: `${input.eventId}_wdrink_coca_normal`, productId: 'prod_beb_coca_normal', name: 'COCA NORMAL', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_normal', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_coca_zero`, productId: 'prod_beb_coca_zero', name: 'COCA ZERO', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_zero', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_guarana`, productId: 'prod_beb_guarana', name: 'GUARANÁ NORMAL', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_guarana', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_agua_com_gas`, productId: 'prod_beb_agua_com_gas', name: 'ÁGUA COM GÁS', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_com_gas', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_agua_sem_gas`, productId: 'prod_beb_agua_sem_gas', name: 'ÁGUA SEM GÁS', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_sem_gas', 'galao', calcContext) },
+    { id: `${input.eventId}_wdrink_vodka`, productId: 'prod_beb_vodka', name: 'VODKA', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vodka', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_whisky`, productId: 'prod_beb_whisky', name: 'WHISKY', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_whisky', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_energetico`, productId: 'prod_beb_energetico', name: 'ENERGÉTICO', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_energetico', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_suco`, productId: 'prod_beb_suco_laranja', name: 'SUCO (Laranja / Uva)', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_suco_laranja', 'galao', calcContext) },
+    { id: `${input.eventId}_wdrink_espumante`, productId: 'prod_beb_espumante', name: 'ESPUMANTE', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_espumante', 'unid', calcContext), sparklingMode: 'so_brinde' },
+    { id: `${input.eventId}_wdrink_vinho`, productId: 'prod_beb_vinho', name: 'VINHO', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vinho', 'unid', calcContext) },
+  ];
+
+  const prevWaiter = prev?.waiterSetup;
+  const waiterSetup: WaiterSetupSheet = prevWaiter
+    ? {
+        ...prevWaiter,
+        receptionSetup: {
+          ...prevWaiter.receptionSetup,
+          flavoredWaterIncluded: hasFlavoredWater,
+          icedTeaIncluded: hasIcedTea,
+        },
+        coffeeTableSetup: {
+          ...prevWaiter.coffeeTableSetup,
+          included: hasCoffeeTable,
+        },
+        lateNightSnackSetup: {
+          ...prevWaiter.lateNightSnackSetup,
+          included: Boolean(lateNightDish),
+          selectedOptionName: lateNightDish?.name,
+        },
+        cakeAndDessertsSetup: {
+          ...prevWaiter.cakeAndDessertsSetup,
+          platedDessertFromKitchen:
+            dessertDish?.name ?? prevWaiter.cakeAndDessertsSetup.platedDessertFromKitchen,
+        },
+      }
+    : {
+        waitersAssigned: '',
+        stewardsAssigned: '',
+        tableSetup: {
+          platesOnTable: '1_G_P',
+          cutlerySet: '1_G_P',
+          glassesOnTableCount: 3,
+          glassType: input.contractSnapshot.crystalGlassIncluded ? 'cristal' : 'vidro_lirio',
+          hasUniversalGlass: true,
+          hasSparklingGlass: !isEvangelical,
+          hasWaterGlass: true,
+          hasWineGlass: !isEvangelical,
+          sousplastSource: 'elcio',
+          napkinSource: 'elcio',
+          napkinOrnament: 'ver_no_local',
+          menuDisplay: 'por_mesa',
+          hasBemCasado: false,
+          totalTableSeats: totalGuests,
+          brideGroomSeats: null,
+          guestSeats: totalGuests,
+        },
+        receptionSetup: {
+          flavoredWaterIncluded: hasFlavoredWater,
+          flavoredWaterQuantity: calculationEngine.resolveQuantity(
+            'product',
+            'prod_frutas_agua_saborizada',
+            'kit',
+            calcContext
+          ),
+          hasBeverageDispenser: hasFlavoredWater,
+          hasUniversalGlass: hasFlavoredWater,
+          hasBicoDeJacaGlass: hasFlavoredWater,
+          icedTeaIncluded: hasIcedTea,
+        },
+        coffeeTableSetup: {
+          included: hasCoffeeTable,
+          hasSamovar: hasCoffeeTable,
+          hasCups: hasCoffeeTable,
+          hasSweetenerAndSugar: hasCoffeeTable,
+          hasPetitFour: hasCoffeeTable,
+          setupBeforeEvent: null,
+          serveAfterMeal: true,
+        },
+        cakeAndDessertsSetup: {
+          cakePlateType: 'louca',
+          cakeForkType: 'inox',
+          platedDessertFromKitchen: dessertDish?.name,
+        },
+        brideGroomTableSetup: {
+          serveTable: false,
+          theyOpenBuffet: true,
+          peopleCount: null,
+        },
+        lateNightSnackSetup: {
+          included: Boolean(lateNightDish),
+          selectedOptionName: lateNightDish?.name,
+        },
+        maitreInstructions: {
+          standardChecklistNotes: [
+            'Se apresentar para cerimonial como responsável pela frente de salão e tudo que precisar se direcionar a você e você delega para o restante da equipe.',
+            'Avisar a cozinha dos horários com precisão de entradas e jantar.',
+          ],
+          staffKit: {
+            plates: 'Separar com antecedência para staff',
+            cutlery: 'Garfo e faca',
+            disposableCups: 'Copos descartáveis',
+            paperNapkins: 'Guardanapo de papel',
+            serveNonAlcoholicToStaff: true,
+          },
+        },
+        drinksServed: defaultDrinks,
+        danceFloorBar: {
+          setupBar: !isEvangelical,
+          verifyOnSite: true,
+          hasBartender: null,
+          ruleReminder:
+            'Garçons sempre que tiver bebida alcoólica montar o bar na pista (exceto se noivos não quiserem ou local não permitir). Continuar rodando com bebidas nas mesas.',
+        },
+      };
+
+  // --------------------------------------------------------------------------
+  // 5.7 FICHA DE CONFERÊNCIA FINAL
+  // --------------------------------------------------------------------------
+  const finalConference: FinalConferenceSheet = prev?.finalConference ?? {
+    breakages: [
+      { id: 'brk_taca_vidro', itemType: 'TAÇA MISTA VIDRO', quantity: 0, replacementUnitPrice: 15 },
+      { id: 'brk_taca_cristal', itemType: 'TAÇA MISTA CRISTAL', quantity: 0, replacementUnitPrice: 40 },
+      { id: 'brk_finger_food', itemType: 'MATERIAL DE FINGER FOOD', quantity: 0, replacementUnitPrice: null },
+      { id: 'brk_jarra', itemType: 'JARRA', quantity: 0, replacementUnitPrice: null },
+      { id: 'brk_prato_grande', itemType: 'PRATO GRANDE', quantity: 0, replacementUnitPrice: null },
+      { id: 'brk_prato_sobremesa', itemType: 'PRATO DE SOBREMESA', quantity: 0, replacementUnitPrice: null },
+    ],
+    extraHoursWaiters: {
+      hours: null,
+      waitersCount: null,
+      hourlyRate: 60,
+      subtotal: null,
+    },
+    extraHoursDrinks: {
+      hours: null,
+      hourlyRate: 180,
+      subtotal: null,
+    },
+    leftoverDrinks: [
+      { id: 'left_cerveja', drinkType: 'Cerveja', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_vinho', drinkType: 'Vinho', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_espumante', drinkType: 'Espumante', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_whisky', drinkType: 'Whisky', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_chopp', drinkType: 'Chopp', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_energeticos', drinkType: 'Energéticos', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'left_vodka', drinkType: 'Vodka', quantityText: '', leftWhereOrWithWhom: '' },
+    ],
+    extraMaterialsReturn: [
+      { id: 'ret_guardanapo_pers', materialType: 'Guardanapo personalizado', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'ret_sousplast_pers', materialType: 'Sousplast personalizado', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'ret_enfeite_guardanapo', materialType: 'Enfeite de guardanapo', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'ret_suporte_bolo', materialType: 'Suporte de bolo', quantityText: '', leftWhereOrWithWhom: '' },
+      { id: 'ret_toalhas_buffet', materialType: 'Toalhas buffet', quantityText: '', leftWhereOrWithWhom: '' },
+    ],
+    photoInstruction: 'Após a conferência e assinatura enviar uma foto deste fechamento para o número 41 999093385',
+    photoSentConfirmed: false,
+  };
+
+  // Suprimir aviso de variável não usada caso productMap seja usado para extensões futuras
+  void productMap;
+
+  return {
+    generatedAt: nowIso,
+    production,
+    meats,
+    meatDepartureForecast: prev?.meatDepartureForecast ?? '',
+    dryGoods,
+    coldChamber,
+    hortifruti,
+    tableware,
+    waiterSetup,
+    finalConference,
+  };
+}

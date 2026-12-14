@@ -34,9 +34,17 @@ export function EventMenuCustomizer({
   } | null>(null);
   const [extraModalCategory, setExtraModalCategory] = useState<DishCourseCategory | null>(null);
   const [modalSearch, setModalSearch] = useState('');
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Record<string, boolean>>({});
 
   const dishMap = useMemo(() => new Map(db.dishes.map((d) => [d.id, d])), [db.dishes]);
   const pkgMap = useMemo(() => new Map(db.packages.map((p) => [p.id, p])), [db.packages]);
+
+  const getEffectiveLimit = (rule: PackageCategoryRule, currentSelectionsCount: number) => {
+    const supportsPlusTwo =
+      rule.courseCategory === 'entradas_volantes' && rule.selectionLimit === 4;
+    const isExpanded = Boolean(expandedRuleIds[rule.id]) || currentSelectionsCount > rule.selectionLimit;
+    return supportsPlusTwo && isExpanded ? rule.selectionLimit + 2 : rule.selectionLimit;
+  };
 
   const toggleDishInRule = (rule: PackageCategoryRule, dishId: string) => {
     const existing = selections.find(
@@ -54,11 +62,17 @@ export function EventMenuCustomizer({
     const regularCount = selections.filter(
       (s) => s.courseCategory === rule.courseCategory && !s.isExtraItem
     ).length;
+    const effectiveLimit = getEffectiveLimit(rule, regularCount);
 
     // Quando o limite da categoria foi atingido, bloqueia novas seleções regulares
-    if (rule.selectionLimit > 0 && regularCount >= rule.selectionLimit) {
+    if (effectiveLimit > 0 && regularCount >= effectiveLimit) {
       return;
     }
+
+    const isExpandedExtraSlot =
+      rule.courseCategory === 'entradas_volantes' &&
+      rule.selectionLimit === 4 &&
+      regularCount >= rule.selectionLimit;
 
     const newItem: EventMenuSelectionItem = {
       id: generateUniqueId(`sel_${rule.courseCategory}_${dishId}`),
@@ -67,6 +81,7 @@ export function EventMenuCustomizer({
       sourcePackageId: contractPackageId,
       isCrossPackageSwap: false,
       isExtraItem: false,
+      notes: isExpandedExtraSlot ? 'Entrada extra adicional (+2 opções)' : undefined,
     };
 
     onChange([...selections, newItem], removedDishIds);
@@ -195,22 +210,32 @@ export function EventMenuCustomizer({
 
       {categoryRules.map((rule) => {
         const fixedIds = rule.fixedDishIds ?? [];
+        const selectableIds = rule.allowedDishIds.filter((id) => !fixedIds.includes(id));
         const activeFixedCount = fixedIds.filter((id) => !removedDishIds.includes(id)).length;
         const categorySelections = selections.filter(
           (s) => s.courseCategory === rule.courseCategory
         );
         const regularSelectedCount = categorySelections.filter((s) => !s.isExtraItem).length;
-        const remainingCount =
-          rule.selectionLimit > 0 ? Math.max(0, rule.selectionLimit - regularSelectedCount) : 0;
-        const isLimitReached =
-          rule.selectionLimit > 0 && regularSelectedCount >= rule.selectionLimit;
+        const effectiveLimit = getEffectiveLimit(rule, regularSelectedCount);
+        const supportsPlusTwo =
+          rule.courseCategory === 'entradas_volantes' && rule.selectionLimit === 4;
+        const isPlusTwoActive = supportsPlusTwo && effectiveLimit > rule.selectionLimit;
 
-        const remainingLabel =
-          remainingCount === 0
-            ? `Seleção completa (${regularSelectedCount}/${rule.selectionLimit})`
+        const remainingCount =
+          effectiveLimit > 0 ? Math.max(0, effectiveLimit - regularSelectedCount) : 0;
+        const isLimitReached =
+          effectiveLimit > 0 && regularSelectedCount >= effectiveLimit;
+
+        const isOptionalChoice = rule.isOptionalExtra || fixedIds.length > 0;
+        const remainingLabel = isOptionalChoice
+          ? regularSelectedCount === 0
+            ? `Opcional · até ${effectiveLimit} escolha(s)`
+            : `Adicional selecionado (${regularSelectedCount}/${effectiveLimit})`
+          : remainingCount === 0
+            ? `Seleção completa (${regularSelectedCount}/${effectiveLimit})`
             : remainingCount === 1
-              ? `Falta 1 opção (${regularSelectedCount}/${rule.selectionLimit})`
-              : `Faltam ${remainingCount} opções (${regularSelectedCount}/${rule.selectionLimit})`;
+              ? `Falta 1 opção (${regularSelectedCount}/${effectiveLimit})`
+              : `Faltam ${remainingCount} opções (${regularSelectedCount}/${effectiveLimit})`;
 
         return (
           <Card key={rule.id} className="p-4 sm:p-5 space-y-3">
@@ -219,10 +244,23 @@ export function EventMenuCustomizer({
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-bold text-slate-950">{rule.label}</h3>
                   {rule.isOptionalExtra && <Badge tone="neutral">Opcional extra</Badge>}
-                  {rule.selectionLimit > 0 && fixedIds.length === 0 && (
-                    <Badge tone={isLimitReached ? 'emerald' : 'amber'}>
+                  {effectiveLimit > 0 && selectableIds.length > 0 && (
+                    <Badge
+                      tone={
+                        isOptionalChoice
+                          ? regularSelectedCount > 0
+                            ? 'sky'
+                            : 'neutral'
+                          : isLimitReached
+                            ? 'emerald'
+                            : 'amber'
+                      }
+                    >
                       {remainingLabel}
                     </Badge>
+                  )}
+                  {isPlusTwoActive && (
+                    <Badge tone="amber">+2 entradas extras ativas</Badge>
                   )}
                   {fixedIds.length > 0 && (
                     <Badge tone="sky">
@@ -230,20 +268,52 @@ export function EventMenuCustomizer({
                     </Badge>
                   )}
                 </div>
-                {rule.notes && <p className="mt-1 text-xs text-slate-500">{rule.notes}</p>}
+                {(rule.extraCostNote || rule.notes) && (
+                  <p className="mt-1 text-xs text-slate-600">
+                    {rule.extraCostNote ? (
+                      <strong className="text-amber-800">{rule.extraCostNote}</strong>
+                    ) : null}
+                    {rule.extraCostNote && rule.notes ? ' · ' : ''}
+                    {rule.notes}
+                  </p>
+                )}
               </div>
 
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setExtraModalCategory(rule.courseCategory);
-                  setModalSearch('');
-                }}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Extra / Outro pacote
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {supportsPlusTwo && (
+                  <Button
+                    size="sm"
+                    variant={isPlusTwoActive ? 'secondary' : 'outline'}
+                    disabled={isPlusTwoActive && regularSelectedCount > rule.selectionLimit}
+                    title={
+                      isPlusTwoActive && regularSelectedCount > rule.selectionLimit
+                        ? 'Desmarque as entradas excedentes para voltar ao limite de 4'
+                        : undefined
+                    }
+                    onClick={() =>
+                      setExpandedRuleIds((prev) => ({
+                        ...prev,
+                        [rule.id]: !isPlusTwoActive,
+                      }))
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isPlusTwoActive ? '+2 extras ativos (total 6)' : 'Adicionar +2 entradas extras'}
+                  </Button>
+                )}
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setExtraModalCategory(rule.courseCategory);
+                    setModalSearch('');
+                  }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Extra / Outro pacote
+                </Button>
+              </div>
             </div>
 
             {/* Itens fixos inclusos (ex: Mesa de Antepastos, Recepção, Café) */}

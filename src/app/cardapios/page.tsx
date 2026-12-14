@@ -26,6 +26,7 @@ import {
   NativeDialog,
   fieldInputClass,
 } from '@/components/ui/primitives';
+import { SEED_PACKAGES } from '@/data/menusSeed';
 import { generateUniqueId } from '@/services/EventService';
 import type { Dish, DishCourseCategory, EventMenuSelectionItem, MenuPackage, PackageCategoryRule } from '@/types';
 
@@ -82,6 +83,7 @@ export default function MenusAndPackagesPage() {
   // Seleção interativa de pratos (por pacote e regra), iniciando tudo desmarcado (sem check)
   const [selectedByRule, setSelectedByRule] = useState<Record<string, string[]>>({});
   const [removedFixedIds, setRemovedFixedIds] = useState<string[]>([]);
+  const [expandedRuleIds, setExpandedRuleIds] = useState<Record<string, boolean>>({});
 
   // Modais
   const [editPkgModal, setEditPkgModal] = useState<MenuPackage | null>(null);
@@ -99,6 +101,15 @@ export default function MenusAndPackagesPage() {
     setSelectedPkgId(pkgId);
     setSelectedByRule({});
     setRemovedFixedIds([]);
+    setExpandedRuleIds({});
+  };
+
+  const getEffectiveLimit = (rule: PackageCategoryRule) => {
+    const supportsPlusTwo =
+      rule.courseCategory === 'entradas_volantes' && rule.selectionLimit === 4;
+    return supportsPlusTwo && expandedRuleIds[rule.id]
+      ? rule.selectionLimit + 2
+      : rule.selectionLimit;
   };
 
   const toggleDraftSelection = (rule: PackageCategoryRule, dishId: string) => {
@@ -112,7 +123,8 @@ export default function MenusAndPackagesPage() {
       return;
     }
 
-    if (rule.selectionLimit > 0 && current.length >= rule.selectionLimit) {
+    const effectiveLimit = getEffectiveLimit(rule);
+    if (effectiveLimit > 0 && current.length >= effectiveLimit) {
       return;
     }
 
@@ -138,7 +150,11 @@ export default function MenusAndPackagesPage() {
     const selections: EventMenuSelectionItem[] = [];
     for (const rule of selectedPkg.categoryRules) {
       const pickedIds = selectedByRule[rule.id] ?? [];
-      for (const dishId of pickedIds) {
+      pickedIds.forEach((dishId, idx) => {
+        const isExpandedExtraSlot =
+          rule.courseCategory === 'entradas_volantes' &&
+          rule.selectionLimit === 4 &&
+          idx >= rule.selectionLimit;
         selections.push({
           id: generateUniqueId(`sel_${rule.courseCategory}_${dishId}`),
           courseCategory: rule.courseCategory,
@@ -146,8 +162,9 @@ export default function MenusAndPackagesPage() {
           sourcePackageId: selectedPkg.id,
           isCrossPackageSwap: false,
           isExtraItem: false,
+          notes: isExpandedExtraSlot ? 'Entrada extra adicional (+2 opções)' : undefined,
         });
-      }
+      });
     }
 
     window.sessionStorage.setItem(
@@ -260,6 +277,37 @@ export default function MenusAndPackagesPage() {
       categoryRules: nextRules,
       updatedAt: new Date().toISOString(),
     });
+  };
+
+  const seedMatchForSelectedPkg = useMemo(() => {
+    if (!selectedPkg) return undefined;
+    return SEED_PACKAGES.find(
+      (sp) => sp.id === selectedPkg.id || sp.slug === selectedPkg.slug
+    );
+  }, [selectedPkg]);
+
+  const handleRestoreOfficialPackageDishes = async () => {
+    if (!selectedPkg || !seedMatchForSelectedPkg) return;
+    const seedRulesByCategory = new Map(
+      seedMatchForSelectedPkg.categoryRules.map((r) => [r.courseCategory, r])
+    );
+    const nextRules = selectedPkg.categoryRules.map((rule) => {
+      const seedRule = seedRulesByCategory.get(rule.courseCategory);
+      if (!seedRule) return rule;
+      return {
+        ...rule,
+        allowedDishIds: [...seedRule.allowedDishIds],
+        fixedDishIds: seedRule.fixedDishIds ? [...seedRule.fixedDishIds] : undefined,
+      };
+    });
+    await upsertPackage({
+      ...selectedPkg,
+      categoryRules: nextRules,
+      updatedAt: new Date().toISOString(),
+    });
+    setFeedback(
+      `Pratos originais do pacote "${selectedPkg.name}" restaurados com sucesso.`
+    );
   };
 
   return (
@@ -403,7 +451,7 @@ export default function MenusAndPackagesPage() {
                 </button>
               </div>
 
-              {viewMode === 'selecionar' && (
+              {viewMode === 'selecionar' ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {(totalDraftSelected > 0 || removedFixedIds.length > 0) && (
                     <Button
@@ -412,6 +460,7 @@ export default function MenusAndPackagesPage() {
                       onClick={() => {
                         setSelectedByRule({});
                         setRemovedFixedIds([]);
+                        setExpandedRuleIds({});
                       }}
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -423,6 +472,17 @@ export default function MenusAndPackagesPage() {
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
+              ) : (
+                seedMatchForSelectedPkg && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleRestoreOfficialPackageDishes}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Restaurar pratos originais deste pacote
+                  </Button>
+                )
               )}
             </div>
 
@@ -471,10 +531,15 @@ export default function MenusAndPackagesPage() {
 
               if (viewMode === 'selecionar') {
                 const pickedIds = selectedByRule[rule.id] ?? [];
+                const effectiveLimit = getEffectiveLimit(rule);
+                const supportsPlusTwo =
+                  rule.courseCategory === 'entradas_volantes' && rule.selectionLimit === 4;
+                const isPlusTwoActive = supportsPlusTwo && Boolean(expandedRuleIds[rule.id]);
                 const activeFixedCount = fixedIds.filter((id) => !removedFixedIds.includes(id)).length;
-                const hasSelectableChoices = selectableIds.length > 0 && rule.selectionLimit > 0;
+                const hasSelectableChoices = selectableIds.length > 0 && effectiveLimit > 0;
                 const isLimitReached =
-                  hasSelectableChoices && pickedIds.length >= rule.selectionLimit;
+                  hasSelectableChoices && pickedIds.length >= effectiveLimit;
+                const isOptionalChoice = rule.isOptionalExtra || fixedIds.length > 0;
 
                 const visibleFixed = fixedIds
                   .map((id) => dishMap.get(id))
@@ -493,47 +558,102 @@ export default function MenusAndPackagesPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                       <div>
                         <h3 className="text-base font-bold text-slate-950">{rule.label}</h3>
-                        {rule.notes && <p className="text-xs text-slate-500">{rule.notes}</p>}
+                        {(rule.extraCostNote || rule.notes) && (
+                          <p className="text-xs text-slate-600">
+                            {rule.extraCostNote ? (
+                              <strong className="text-amber-800">{rule.extraCostNote}</strong>
+                            ) : null}
+                            {rule.extraCostNote && rule.notes ? ' · ' : ''}
+                            {rule.notes}
+                          </p>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        {supportsPlusTwo && (
+                          <Button
+                            size="sm"
+                            variant={isPlusTwoActive ? 'secondary' : 'outline'}
+                            disabled={isPlusTwoActive && pickedIds.length > rule.selectionLimit}
+                            title={
+                              isPlusTwoActive && pickedIds.length > rule.selectionLimit
+                                ? 'Desmarque as entradas excedentes para voltar ao limite de 4'
+                                : undefined
+                            }
+                            onClick={() =>
+                              setExpandedRuleIds((prev) => ({
+                                ...prev,
+                                [rule.id]: !isPlusTwoActive,
+                              }))
+                            }
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            {isPlusTwoActive
+                              ? '+2 extras ativos (total 6)'
+                              : 'Adicionar +2 entradas extras'}
+                          </Button>
+                        )}
                         <Badge tone={rule.isOptionalExtra ? 'neutral' : 'sky'}>
                           {rule.isOptionalExtra ? 'Opcional extra' : 'Incluso no pacote'}
                         </Badge>
-                        {fixedIds.length > 0 && selectableIds.length === 0 && (
+                        {fixedIds.length > 0 && (
                           <Badge tone="emerald">
                             {activeFixedCount} / {fixedIds.length} itens inclusos
                           </Badge>
                         )}
                         {hasSelectableChoices && (
-                          <Badge tone={isLimitReached ? 'emerald' : 'amber'}>
-                            {formatRemainingText(pickedIds.length, rule.selectionLimit)}
+                          <Badge
+                            tone={
+                              isOptionalChoice
+                                ? pickedIds.length > 0
+                                  ? 'sky'
+                                  : 'neutral'
+                                : isLimitReached
+                                  ? 'emerald'
+                                  : 'amber'
+                            }
+                          >
+                            {isOptionalChoice
+                              ? pickedIds.length === 0
+                                ? `Opcional · até ${effectiveLimit} escolha(s)`
+                                : `Adicional selecionado (${pickedIds.length}/${effectiveLimit})`
+                              : formatRemainingText(pickedIds.length, effectiveLimit)}
                           </Badge>
                         )}
                       </div>
                     </div>
 
                     {visibleFixed.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div
+                        className={`grid grid-cols-1 gap-2 ${
+                          visibleFixed.length === 1 ? '' : 'sm:grid-cols-2 lg:grid-cols-3'
+                        }`}
+                      >
                         {visibleFixed.map((dish) => {
                           const isRemoved = removedFixedIds.includes(dish.id);
                           return (
                             <div
                               key={dish.id}
-                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+                              className={`flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-sm ${
                                 isRemoved
-                                  ? 'border-slate-200 bg-slate-50 text-slate-400 line-through'
+                                  ? 'border-amber-300 bg-amber-50/50 text-slate-500'
                                   : 'border-sky-200 bg-sky-50/50 text-slate-900'
                               }`}
                             >
-                              <span className="font-medium truncate" title={dish.name}>
+                              <span
+                                className={`font-medium whitespace-normal leading-snug ${isRemoved ? 'line-through' : ''}`}
+                              >
                                 {dish.name}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => toggleDraftFixedDish(dish.id)}
-                                className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white cursor-pointer"
+                                className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer ${
+                                  isRemoved
+                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                    : 'text-slate-700 hover:bg-white'
+                                }`}
                               >
-                                {isRemoved ? 'Restaurar' : 'Retirar'}
+                                {isRemoved ? 'Restaurar item' : 'Retirar'}
                               </button>
                             </div>
                           );
@@ -556,7 +676,7 @@ export default function MenusAndPackagesPage() {
                               onClick={() => toggleDraftSelection(rule, dish.id)}
                               title={
                                 isLockedOption
-                                  ? `Limite de ${rule.selectionLimit} opções já atingido`
+                                  ? `Limite de ${effectiveLimit} opções já atingido`
                                   : isSelected
                                     ? 'Clique para desmarcar'
                                     : 'Clique para selecionar'
@@ -664,7 +784,7 @@ export default function MenusAndPackagesPage() {
                                 <Check className="h-3 w-3" aria-hidden="true" />
                               )}
                             </span>
-                            <span className="font-medium truncate" title={dish.name}>
+                            <span className="font-medium whitespace-normal leading-snug">
                               {dish.name}
                             </span>
                           </div>
@@ -722,30 +842,50 @@ export default function MenusAndPackagesPage() {
 
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase text-slate-600">
-                Limites de seleção por categoria
+                Limites de seleção e valores adicionais por categoria
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {editPkgModal.categoryRules.map((rule) => (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-2.5"
+                    className="space-y-2 rounded-xl border border-slate-200 p-2.5"
                   >
-                    <span className="text-xs font-semibold text-slate-800">{rule.label}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800">{rule.label}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label={`Limite para ${rule.label}`}
+                        value={rule.selectionLimit}
+                        onChange={(e) => {
+                          const val = Number(e.target.value) || 0;
+                          setEditPkgModal({
+                            ...editPkgModal,
+                            categoryRules: editPkgModal.categoryRules.map((r) =>
+                              r.id === rule.id ? { ...r, selectionLimit: val } : r
+                            ),
+                          });
+                        }}
+                        className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm text-right"
+                      />
+                    </div>
                     <input
-                      type="number"
-                      min={0}
-                      aria-label={`Limite para ${rule.label}`}
-                      value={rule.selectionLimit}
+                      type="text"
+                      aria-label={`Valor ou observação de custo extra para ${rule.label}`}
+                      value={rule.extraCostNote ?? ''}
+                      placeholder="Valor adicional (ex.: R$ 18,00/pessoa ou Sob consulta)"
                       onChange={(e) => {
-                        const val = Number(e.target.value) || 0;
+                        const txt = e.target.value;
                         setEditPkgModal({
                           ...editPkgModal,
                           categoryRules: editPkgModal.categoryRules.map((r) =>
-                            r.id === rule.id ? { ...r, selectionLimit: val } : r
+                            r.id === rule.id
+                              ? { ...r, extraCostNote: txt.trim() ? txt : undefined }
+                              : r
                           ),
                         });
                       }}
-                      className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm text-right"
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800"
                     />
                   </div>
                 ))}

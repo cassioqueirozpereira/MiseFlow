@@ -1,16 +1,22 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
+  ArrowRight,
   Check,
   Copy,
   Edit3,
+  Lock,
   Plus,
+  RotateCcw,
   Save,
   Search,
+  SlidersHorizontal,
   Sparkles,
   UtensilsCrossed,
 } from 'lucide-react';
+import { MENU_DRAFT_SESSION_KEY } from '@/components/EventMenuCustomizer';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import {
   Badge,
@@ -21,7 +27,7 @@ import {
   fieldInputClass,
 } from '@/components/ui/primitives';
 import { generateUniqueId } from '@/services/EventService';
-import type { Dish, DishCourseCategory, MenuPackage } from '@/types';
+import type { Dish, DishCourseCategory, EventMenuSelectionItem, MenuPackage, PackageCategoryRule } from '@/types';
 
 const COURSE_CATEGORY_OPTIONS: Array<{ value: DishCourseCategory; label: string }> = [
   { value: 'recepcao', label: 'Recepção' },
@@ -41,11 +47,41 @@ const COURSE_CATEGORY_OPTIONS: Array<{ value: DishCourseCategory; label: string 
   { value: 'mesa_cafe', label: 'Mesa de Café' },
 ];
 
+type PackageViewMode = 'selecionar' | 'editar_catalogo';
+
+function matchesRuleCategory(dish: Dish, ruleCategory: DishCourseCategory): boolean {
+  if (ruleCategory === 'aves_ou_suino') {
+    return (
+      dish.courseCategory === 'aves' ||
+      dish.courseCategory === 'suino' ||
+      dish.courseCategory === 'aves_ou_suino'
+    );
+  }
+  return dish.courseCategory === ruleCategory;
+}
+
+function formatRemainingText(selectedCount: number, limit: number): string {
+  const remaining = Math.max(0, limit - selectedCount);
+  if (remaining === 0) {
+    return `Seleção completa (${selectedCount}/${limit})`;
+  }
+  if (remaining === 1) {
+    return `Falta 1 opção (${selectedCount}/${limit})`;
+  }
+  return `Faltam ${remaining} opções (${selectedCount}/${limit})`;
+}
+
 export default function MenusAndPackagesPage() {
+  const router = useRouter();
   const { db, upsertPackage, duplicatePackage, upsertDish } = useMiseFlow();
   const [selectedPkgId, setSelectedPkgId] = useState<string>(db.packages[0]?.id ?? '');
+  const [viewMode, setViewMode] = useState<PackageViewMode>('selecionar');
   const [dishSearch, setDishSearch] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Seleção interativa de pratos (por pacote e regra), iniciando tudo desmarcado (sem check)
+  const [selectedByRule, setSelectedByRule] = useState<Record<string, string[]>>({});
+  const [removedFixedIds, setRemovedFixedIds] = useState<string[]>([]);
 
   // Modais
   const [editPkgModal, setEditPkgModal] = useState<MenuPackage | null>(null);
@@ -59,9 +95,75 @@ export default function MenusAndPackagesPage() {
 
   const dishMap = useMemo(() => new Map(db.dishes.map((d) => [d.id, d])), [db.dishes]);
 
+  const handleSelectPackage = (pkgId: string) => {
+    setSelectedPkgId(pkgId);
+    setSelectedByRule({});
+    setRemovedFixedIds([]);
+  };
+
+  const toggleDraftSelection = (rule: PackageCategoryRule, dishId: string) => {
+    const current = selectedByRule[rule.id] ?? [];
+    const exists = current.includes(dishId);
+    if (exists) {
+      setSelectedByRule((prev) => ({
+        ...prev,
+        [rule.id]: current.filter((id) => id !== dishId),
+      }));
+      return;
+    }
+
+    if (rule.selectionLimit > 0 && current.length >= rule.selectionLimit) {
+      return;
+    }
+
+    setSelectedByRule((prev) => ({
+      ...prev,
+      [rule.id]: [...current, dishId],
+    }));
+  };
+
+  const toggleDraftFixedDish = (dishId: string) => {
+    setRemovedFixedIds((prev) =>
+      prev.includes(dishId) ? prev.filter((id) => id !== dishId) : [...prev, dishId]
+    );
+  };
+
+  const totalDraftSelected = useMemo(
+    () => Object.values(selectedByRule).reduce((sum, list) => sum + list.length, 0),
+    [selectedByRule]
+  );
+
+  const handleCreateEventFromSelection = () => {
+    if (!selectedPkg || typeof window === 'undefined') return;
+    const selections: EventMenuSelectionItem[] = [];
+    for (const rule of selectedPkg.categoryRules) {
+      const pickedIds = selectedByRule[rule.id] ?? [];
+      for (const dishId of pickedIds) {
+        selections.push({
+          id: generateUniqueId(`sel_${rule.courseCategory}_${dishId}`),
+          courseCategory: rule.courseCategory,
+          selectedDishId: dishId,
+          sourcePackageId: selectedPkg.id,
+          isCrossPackageSwap: false,
+          isExtraItem: false,
+        });
+      }
+    }
+
+    window.sessionStorage.setItem(
+      MENU_DRAFT_SESSION_KEY,
+      JSON.stringify({
+        packageId: selectedPkg.id,
+        selections,
+        removedDishIds: removedFixedIds,
+      })
+    );
+    router.push('/eventos/novo');
+  };
+
   const handleDuplicate = async (pkg: MenuPackage) => {
     const copy = await duplicatePackage(pkg.id, `${pkg.name} (Cópia)`);
-    setSelectedPkgId(copy.id);
+    handleSelectPackage(copy.id);
     setFeedback(`Pacote "${copy.name}" duplicado com sucesso!`);
   };
 
@@ -98,7 +200,7 @@ export default function MenusAndPackagesPage() {
       updatedAt: nowIso,
     };
     await upsertPackage(created);
-    setSelectedPkgId(created.id);
+    handleSelectPackage(created.id);
     setNewPkgModalOpen(false);
     setFeedback(`Novo pacote "${created.name}" criado com sucesso!`);
   };
@@ -205,7 +307,7 @@ export default function MenusAndPackagesPage() {
             <button
               key={pkg.id}
               type="button"
-              onClick={() => setSelectedPkgId(pkg.id)}
+              onClick={() => handleSelectPackage(pkg.id)}
               className={`rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                 active
                   ? 'border-amber-600 bg-amber-50/80 ring-1 ring-amber-600'
@@ -269,7 +371,78 @@ export default function MenusAndPackagesPage() {
               </div>
             </div>
 
-            <search className="pt-2">
+            {/* Alternância entre Seleção de Opções e Edição do Catálogo do Pacote */}
+            <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'selecionar'}
+                  onClick={() => setViewMode('selecionar')}
+                  className={`min-h-9 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    viewMode === 'selecionar'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  Selecionar opções do cardápio
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'editar_catalogo'}
+                  onClick={() => setViewMode('editar_catalogo')}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    viewMode === 'editar_catalogo'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  Editar pratos disponíveis no pacote
+                </button>
+              </div>
+
+              {viewMode === 'selecionar' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {(totalDraftSelected > 0 || removedFixedIds.length > 0) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSelectedByRule({});
+                        setRemovedFixedIds([]);
+                      }}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Limpar seleção
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={handleCreateEventFromSelection}>
+                    Criar evento com este cardápio
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
+              {viewMode === 'selecionar' ? (
+                <span>
+                  Todas as opções começam desmarcadas. Clique para selecionar até o limite de cada
+                  categoria; ao atingir o limite, novas opções ficam bloqueadas até que você desmarque
+                  alguma.
+                </span>
+              ) : (
+                <span>
+                  Modo de manutenção do pacote comercial: marque ou desmarque quais pratos do catálogo
+                  fazem parte deste pacote. Itens removidos continuam visíveis abaixo como não inclusos
+                  para que possam ser restaurados a qualquer momento.
+                </span>
+              )}
+            </div>
+
+            <search className="pt-1">
               <label htmlFor="pkg-dish-search" className="visually-hidden">
                 Filtrar pratos do pacote
               </label>
@@ -283,7 +456,7 @@ export default function MenusAndPackagesPage() {
                   type="search"
                   value={dishSearch}
                   onChange={(e) => setDishSearch(e.target.value)}
-                  placeholder="Filtrar pratos neste pacote..."
+                  placeholder="Filtrar pratos nesta categoria..."
                   className={`${fieldInputClass} pl-9`}
                 />
               </div>
@@ -293,12 +466,157 @@ export default function MenusAndPackagesPage() {
           <div className="space-y-3">
             {selectedPkg.categoryRules.map((rule) => {
               const q = dishSearch.trim().toLowerCase();
-              const dishes = rule.allowedDishIds
-                .map((id) => dishMap.get(id))
-                .filter((d): d is Dish => Boolean(d))
-                .filter((d) => (q ? d.name.toLowerCase().includes(q) : true));
+              const fixedIds = rule.fixedDishIds ?? [];
+              const selectableIds = rule.allowedDishIds.filter((id) => !fixedIds.includes(id));
 
-              if (q && dishes.length === 0) return null;
+              if (viewMode === 'selecionar') {
+                const pickedIds = selectedByRule[rule.id] ?? [];
+                const activeFixedCount = fixedIds.filter((id) => !removedFixedIds.includes(id)).length;
+                const hasSelectableChoices = selectableIds.length > 0 && rule.selectionLimit > 0;
+                const isLimitReached =
+                  hasSelectableChoices && pickedIds.length >= rule.selectionLimit;
+
+                const visibleFixed = fixedIds
+                  .map((id) => dishMap.get(id))
+                  .filter((d): d is Dish => Boolean(d))
+                  .filter((d) => (q ? d.name.toLowerCase().includes(q) : true));
+
+                const visibleSelectable = selectableIds
+                  .map((id) => dishMap.get(id))
+                  .filter((d): d is Dish => Boolean(d))
+                  .filter((d) => (q ? d.name.toLowerCase().includes(q) : true));
+
+                if (q && visibleFixed.length === 0 && visibleSelectable.length === 0) return null;
+
+                return (
+                  <Card key={rule.id} className="p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-950">{rule.label}</h3>
+                        {rule.notes && <p className="text-xs text-slate-500">{rule.notes}</p>}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={rule.isOptionalExtra ? 'neutral' : 'sky'}>
+                          {rule.isOptionalExtra ? 'Opcional extra' : 'Incluso no pacote'}
+                        </Badge>
+                        {fixedIds.length > 0 && selectableIds.length === 0 && (
+                          <Badge tone="emerald">
+                            {activeFixedCount} / {fixedIds.length} itens inclusos
+                          </Badge>
+                        )}
+                        {hasSelectableChoices && (
+                          <Badge tone={isLimitReached ? 'emerald' : 'amber'}>
+                            {formatRemainingText(pickedIds.length, rule.selectionLimit)}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    {visibleFixed.length > 0 && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {visibleFixed.map((dish) => {
+                          const isRemoved = removedFixedIds.includes(dish.id);
+                          return (
+                            <div
+                              key={dish.id}
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm ${
+                                isRemoved
+                                  ? 'border-slate-200 bg-slate-50 text-slate-400 line-through'
+                                  : 'border-sky-200 bg-sky-50/50 text-slate-900'
+                              }`}
+                            >
+                              <span className="font-medium truncate" title={dish.name}>
+                                {dish.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => toggleDraftFixedDish(dish.id)}
+                                className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white cursor-pointer"
+                              >
+                                {isRemoved ? 'Restaurar' : 'Retirar'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {visibleSelectable.length > 0 && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {visibleSelectable.map((dish) => {
+                          const isSelected = pickedIds.includes(dish.id);
+                          const isLockedOption = !isSelected && isLimitReached;
+
+                          return (
+                            <button
+                              key={dish.id}
+                              type="button"
+                              disabled={isLockedOption}
+                              aria-pressed={isSelected}
+                              onClick={() => toggleDraftSelection(rule, dish.id)}
+                              title={
+                                isLockedOption
+                                  ? `Limite de ${rule.selectionLimit} opções já atingido`
+                                  : isSelected
+                                    ? 'Clique para desmarcar'
+                                    : 'Clique para selecionar'
+                              }
+                              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors min-h-11 ${
+                                isSelected
+                                  ? 'border-emerald-600 bg-emerald-50/80 ring-1 ring-emerald-600 cursor-pointer'
+                                  : isLockedOption
+                                    ? 'border-slate-200 bg-slate-100/70 opacity-60 cursor-not-allowed'
+                                    : 'border-slate-200 bg-white hover:border-slate-400 cursor-pointer'
+                              }`}
+                            >
+                              <span
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                                  isSelected
+                                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                                    : isLockedOption
+                                      ? 'border-slate-300 bg-slate-200 text-slate-400'
+                                      : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {isSelected ? (
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : isLockedOption ? (
+                                  <Lock className="h-3 w-3" aria-hidden="true" />
+                                ) : null}
+                              </span>
+                              <span
+                                className={`flex-1 whitespace-normal leading-snug ${
+                                  isSelected
+                                    ? 'font-semibold text-emerald-950'
+                                    : isLockedOption
+                                      ? 'font-medium text-slate-500'
+                                      : 'font-medium text-slate-900'
+                                }`}
+                              >
+                                {dish.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Card>
+                );
+              }
+
+              // Modo editar_catalogo: exibe TODOS os pratos do catálogo desta categoria (inclusos + removidos/fora do pacote)
+              const allowedSet = new Set(rule.allowedDishIds);
+              const allCategoryDishes = db.dishes
+                .filter((d) => d.active && (allowedSet.has(d.id) || matchesRuleCategory(d, rule.courseCategory)))
+                .filter((d) => (q ? d.name.toLowerCase().includes(q) : true))
+                .sort((a, b) => {
+                  const aIn = allowedSet.has(a.id) ? 0 : 1;
+                  const bIn = allowedSet.has(b.id) ? 0 : 1;
+                  if (aIn !== bIn) return aIn - bIn;
+                  return a.name.localeCompare(b.name, 'pt-BR');
+                });
+
+              if (q && allCategoryDishes.length === 0) return null;
 
               return (
                 <Card key={rule.id} className="p-4 sm:p-5 space-y-3">
@@ -308,37 +626,52 @@ export default function MenusAndPackagesPage() {
                       {rule.notes && <p className="text-xs text-slate-500">{rule.notes}</p>}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge tone={rule.isOptionalExtra ? 'neutral' : 'emerald'}>
-                        {rule.isOptionalExtra ? 'Opcional extra' : 'Incluso no pacote'}
+                      <Badge tone="neutral">
+                        {rule.allowedDishIds.length} no pacote · {allCategoryDishes.length} no catálogo
                       </Badge>
-                      <Badge tone="sky">Limite: {rule.selectionLimit}</Badge>
+                      <Badge tone="sky">Limite por evento: {rule.selectionLimit}</Badge>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {dishes.map((dish) => {
-                      const isFixed = rule.fixedDishIds?.includes(dish.id);
+                    {allCategoryDishes.map((dish) => {
+                      const isIncluded = allowedSet.has(dish.id);
+                      const isFixed = fixedIds.includes(dish.id);
+
                       return (
-                        <div
+                        <button
                           key={dish.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm"
+                          type="button"
+                          disabled={isFixed}
+                          onClick={() => toggleDishInPackageRule(rule.id, dish.id)}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors ${
+                            isFixed
+                              ? 'border-sky-200 bg-sky-50/50 text-slate-900 cursor-default'
+                              : isIncluded
+                                ? 'border-emerald-300 bg-emerald-50/50 text-slate-950 hover:border-emerald-500 cursor-pointer'
+                                : 'border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-slate-400 hover:text-slate-900 cursor-pointer'
+                          }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <Check className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
-                            <span className="font-medium text-slate-900 truncate" title={dish.name}>
+                            <span
+                              className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
+                                isIncluded || isFixed
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {(isIncluded || isFixed) && (
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                              )}
+                            </span>
+                            <span className="font-medium truncate" title={dish.name}>
                               {dish.name}
                             </span>
                           </div>
-                          {!isFixed && (
-                            <button
-                              type="button"
-                              onClick={() => toggleDishInPackageRule(rule.id, dish.id)}
-                              className="text-xs font-semibold text-slate-500 hover:text-red-600 cursor-pointer shrink-0"
-                            >
-                              Remover
-                            </button>
-                          )}
-                        </div>
+                          <span className="shrink-0 text-[11px] font-semibold">
+                            {isFixed ? 'Fixo' : isIncluded ? 'No pacote' : 'Não incluso'}
+                          </span>
+                        </button>
                       );
                     })}
                   </div>

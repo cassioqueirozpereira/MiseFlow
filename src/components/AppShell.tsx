@@ -164,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <p className="text-base font-bold tracking-tight text-white">MiseFlow</p>
-            <p className="text-xs text-slate-400">Elcio Cequinel Gastronomia</p>
+            <p className="text-xs text-slate-400">Gestão Inteligente de Eventos</p>
           </div>
         </div>
 

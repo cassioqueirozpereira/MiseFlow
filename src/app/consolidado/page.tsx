@@ -142,7 +142,7 @@ function ConsolidadoContent() {
         <div className="flex items-start justify-between border-b border-slate-400 pb-2 mb-2">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
-              MiseFlow · Elcio Cequinel Gastronomia
+              MiseFlow · Gestão Inteligente de Eventos
             </p>
             <h2 className="text-lg font-extrabold uppercase">
               Consolidado Operacional do Dia — {formatDatePtBr(selectedDate)} (

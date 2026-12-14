@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, Check, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Check, Lock, Plus, Search, Trash2 } from 'lucide-react';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { Badge, Button, Card, NativeDialog, fieldInputClass } from '@/components/ui/primitives';
 import { generateUniqueId } from '@/services/EventService';
 import type { Dish, DishCourseCategory, EventMenuSelectionItem, PackageCategoryRule } from '@/types';
+
+export const MENU_DRAFT_SESSION_KEY = 'miseflow:draft-menu:v1';
 
 interface EventMenuCustomizerProps {
   contractPackageId: string;
@@ -49,11 +51,14 @@ export function EventMenuCustomizer({
       return;
     }
 
-    const currentCount = selections.filter(
+    const regularCount = selections.filter(
       (s) => s.courseCategory === rule.courseCategory && !s.isExtraItem
     ).length;
 
-    const isExtraItem = rule.selectionLimit > 0 && currentCount >= rule.selectionLimit;
+    // Quando o limite da categoria foi atingido, bloqueia novas seleções regulares
+    if (rule.selectionLimit > 0 && regularCount >= rule.selectionLimit) {
+      return;
+    }
 
     const newItem: EventMenuSelectionItem = {
       id: generateUniqueId(`sel_${rule.courseCategory}_${dishId}`),
@@ -61,7 +66,7 @@ export function EventMenuCustomizer({
       selectedDishId: dishId,
       sourcePackageId: contractPackageId,
       isCrossPackageSwap: false,
-      isExtraItem,
+      isExtraItem: false,
     };
 
     onChange([...selections, newItem], removedDishIds);
@@ -194,6 +199,18 @@ export function EventMenuCustomizer({
         const categorySelections = selections.filter(
           (s) => s.courseCategory === rule.courseCategory
         );
+        const regularSelectedCount = categorySelections.filter((s) => !s.isExtraItem).length;
+        const remainingCount =
+          rule.selectionLimit > 0 ? Math.max(0, rule.selectionLimit - regularSelectedCount) : 0;
+        const isLimitReached =
+          rule.selectionLimit > 0 && regularSelectedCount >= rule.selectionLimit;
+
+        const remainingLabel =
+          remainingCount === 0
+            ? `Seleção completa (${regularSelectedCount}/${rule.selectionLimit})`
+            : remainingCount === 1
+              ? `Falta 1 opção (${regularSelectedCount}/${rule.selectionLimit})`
+              : `Faltam ${remainingCount} opções (${regularSelectedCount}/${rule.selectionLimit})`;
 
         return (
           <Card key={rule.id} className="p-4 sm:p-5 space-y-3">
@@ -203,12 +220,8 @@ export function EventMenuCustomizer({
                   <h3 className="text-base font-bold text-slate-950">{rule.label}</h3>
                   {rule.isOptionalExtra && <Badge tone="neutral">Opcional extra</Badge>}
                   {rule.selectionLimit > 0 && fixedIds.length === 0 && (
-                    <Badge
-                      tone={
-                        categorySelections.length >= rule.selectionLimit ? 'emerald' : 'amber'
-                      }
-                    >
-                      {categorySelections.length} / {rule.selectionLimit} selecionados
+                    <Badge tone={isLimitReached ? 'emerald' : 'amber'}>
+                      {remainingLabel}
                     </Badge>
                   )}
                   {fixedIds.length > 0 && (
@@ -273,31 +286,59 @@ export function EventMenuCustomizer({
                     if (!dish) return null;
                     const selItem = categorySelections.find((s) => s.selectedDishId === dishId);
                     const isSelected = Boolean(selItem);
+                    const isLockedOption = !isSelected && isLimitReached;
 
                     return (
                       <div
                         key={dishId}
                         className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
                           isSelected
-                            ? 'border-amber-500 bg-amber-50/70'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
+                            ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                            : isLockedOption
+                              ? 'border-slate-200 bg-slate-100/70 opacity-60'
+                              : 'border-slate-200 bg-white hover:border-slate-400'
                         }`}
                       >
                         <button
                           type="button"
+                          disabled={isLockedOption}
+                          aria-pressed={isSelected}
                           onClick={() => toggleDishInRule(rule, dishId)}
-                          className="flex flex-1 items-center gap-2.5 text-left text-sm cursor-pointer min-h-9"
+                          title={
+                            isLockedOption
+                              ? `Limite de ${rule.selectionLimit} opções já selecionado`
+                              : isSelected
+                                ? 'Clique para desmarcar'
+                                : 'Clique para selecionar'
+                          }
+                          className={`flex flex-1 items-center gap-2.5 text-left text-sm min-h-9 ${
+                            isLockedOption ? 'cursor-not-allowed' : 'cursor-pointer'
+                          }`}
                         >
                           <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                               isSelected
-                                ? 'border-amber-600 bg-amber-600 text-white'
-                                : 'border-slate-300 bg-white'
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : isLockedOption
+                                  ? 'border-slate-300 bg-slate-200 text-slate-400'
+                                  : 'border-slate-300 bg-white'
                             }`}
                           >
-                            {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                            {isSelected ? (
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : isLockedOption ? (
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                            ) : null}
                           </span>
-                          <span className="font-medium text-slate-900 text-left whitespace-normal">
+                          <span
+                            className={`font-medium text-left whitespace-normal ${
+                              isSelected
+                                ? 'text-emerald-950 font-semibold'
+                                : isLockedOption
+                                  ? 'text-slate-500'
+                                  : 'text-slate-900'
+                            }`}
+                          >
                             {dish.name}
                           </span>
                         </button>

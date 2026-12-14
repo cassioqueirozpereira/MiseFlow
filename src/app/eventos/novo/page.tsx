@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -10,7 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { EventMenuCustomizer } from '@/components/EventMenuCustomizer';
+import { EventMenuCustomizer, MENU_DRAFT_SESSION_KEY } from '@/components/EventMenuCustomizer';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import {
   Badge,
@@ -82,6 +82,31 @@ export default function NewEventWizardPage() {
   // Etapa 4 — Cardápio
   const [selections, setSelections] = useState<EventMenuSelectionItem[]>([]);
   const [removedDishIds, setRemovedDishIds] = useState<string[]>([]);
+  const [draftAppliedInfo, setDraftAppliedInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawDraft = window.sessionStorage.getItem(MENU_DRAFT_SESSION_KEY);
+    if (!rawDraft) return;
+    window.sessionStorage.removeItem(MENU_DRAFT_SESSION_KEY);
+    Promise.resolve().then(() => {
+      try {
+        const parsed = JSON.parse(rawDraft) as {
+          packageId?: string;
+          selections?: EventMenuSelectionItem[];
+          removedDishIds?: string[];
+        };
+        if (parsed.packageId) setPackageId(parsed.packageId);
+        if (Array.isArray(parsed.selections)) setSelections(parsed.selections);
+        if (Array.isArray(parsed.removedDishIds)) setRemovedDishIds(parsed.removedDishIds);
+        setDraftAppliedInfo(
+          `Pré-seleção importada de Cardápios (${parsed.selections?.length ?? 0} prato(s)).`
+        );
+      } catch {
+        // Ignora rascunho inválido em sessionStorage
+      }
+    });
+  }, []);
 
   const selectedPackage = useMemo(
     () => db.packages.find((p) => p.id === packageId) ?? db.packages[0],
@@ -230,6 +255,12 @@ export default function NewEventWizardPage() {
       {errorMsg && (
         <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
           {errorMsg}
+        </div>
+      )}
+
+      {draftAppliedInfo && (
+        <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950">
+          {draftAppliedInfo} Complete os dados do evento nas etapas abaixo; o cardápio selecionado já estará preenchido na Etapa 4.
         </div>
       )}
 

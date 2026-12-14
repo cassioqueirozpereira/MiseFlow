@@ -109,7 +109,7 @@ export default function SetupPage() {
             required
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
-            placeholder="Ex.: Elcio Cequinel Gastronomia"
+            placeholder="Ex.: Sua Empresa aqui"
             className={fieldInputClass}
           />
         </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -12,12 +12,14 @@ import {
   Flame,
   History,
   Layers,
+  Loader2,
   Package,
   Save,
   Trash2,
   Users,
   Utensils,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { EventMenuCustomizer } from '@/components/EventMenuCustomizer';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
@@ -55,6 +57,17 @@ function EventDetailContent() {
       ? 'Evento criado e todas as 7 fichas operacionais foram geradas automaticamente!'
       : null
   );
+  const [isSavingVariables, setIsSavingVariables] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
 
   if (!event) {
     return (
@@ -88,41 +101,53 @@ function EventDetailContent() {
 
   const handleSaveVariablesForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const updated = {
-      ...event,
-      name: String(fd.get('name') ?? event.name),
-      clientName: String(fd.get('clientName') ?? event.clientName),
-      clientPhone: String(fd.get('clientPhone') ?? event.clientPhone),
-      eventTypeId: String(fd.get('eventTypeId') ?? event.eventTypeId),
-      date: String(fd.get('date') ?? event.date),
-      startTime: String(fd.get('startTime') ?? event.startTime),
-      endTime: String(fd.get('endTime') ?? '').trim() || undefined,
-      venueName: String(fd.get('venueName') ?? event.venueName),
-      venueAddress: String(fd.get('venueAddress') ?? event.venueAddress),
-      adultsCount: Number(fd.get('adultsCount') ?? event.adultsCount),
-      childrenCount: Number(fd.get('childrenCount') ?? event.childrenCount),
-      specialGuestsCount: Number(fd.get('specialGuestsCount') ?? event.specialGuestsCount),
-      staffGuestsCount: Number(fd.get('staffGuestsCount') ?? event.staffGuestsCount),
-      status: String(fd.get('status') ?? event.status) as EventStatus,
-      notes: String(fd.get('notes') ?? ''),
-      variables: {
-        ...event.variables,
-        publicProfileId: String(fd.get('publicProfileId') ?? event.variables.publicProfileId),
-        climateId: String(fd.get('climateId') ?? event.variables.climateId),
-        periodId: String(fd.get('periodId') ?? event.variables.periodId),
-        customSafetyMarginPercent: Number(
-          fd.get('customSafetyMarginPercent') ?? event.variables.customSafetyMarginPercent ?? 0
-        ),
-      },
-    };
+    if (isSavingVariables) return;
+    setIsSavingVariables(true);
+    setSaveError(null);
 
-    await updateEvent(
-      updated,
-      true,
-      'Dados gerais e variáveis do evento atualizados (fichas sincronizadas).'
-    );
-    setFeedback('Dados e variáveis salvos com sucesso. As fichas do evento foram sincronizadas.');
+    try {
+      const fd = new FormData(e.currentTarget);
+      const updated = {
+        ...event,
+        name: String(fd.get('name') ?? event.name),
+        clientName: String(fd.get('clientName') ?? event.clientName),
+        clientPhone: String(fd.get('clientPhone') ?? event.clientPhone),
+        eventTypeId: String(fd.get('eventTypeId') ?? event.eventTypeId),
+        date: String(fd.get('date') ?? event.date),
+        startTime: String(fd.get('startTime') ?? event.startTime),
+        endTime: String(fd.get('endTime') ?? '').trim() || undefined,
+        venueName: String(fd.get('venueName') ?? event.venueName),
+        venueAddress: String(fd.get('venueAddress') ?? event.venueAddress),
+        adultsCount: Number(fd.get('adultsCount') ?? event.adultsCount),
+        childrenCount: Number(fd.get('childrenCount') ?? event.childrenCount),
+        specialGuestsCount: Number(fd.get('specialGuestsCount') ?? event.specialGuestsCount),
+        staffGuestsCount: Number(fd.get('staffGuestsCount') ?? event.staffGuestsCount),
+        status: String(fd.get('status') ?? event.status) as EventStatus,
+        notes: String(fd.get('notes') ?? ''),
+        variables: {
+          ...event.variables,
+          publicProfileId: String(fd.get('publicProfileId') ?? event.variables.publicProfileId),
+          climateId: String(fd.get('climateId') ?? event.variables.climateId),
+          periodId: String(fd.get('periodId') ?? event.variables.periodId),
+          customSafetyMarginPercent: Number(
+            fd.get('customSafetyMarginPercent') ?? event.variables.customSafetyMarginPercent ?? 0
+          ),
+        },
+      };
+
+      await updateEvent(
+        updated,
+        true,
+        'Dados gerais e variáveis do evento atualizados (fichas sincronizadas).'
+      );
+      const msg = 'Alterações salvas e fichas sincronizadas!';
+      setFeedback(msg);
+      setToastMessage(msg);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar alterações do evento.');
+    } finally {
+      setIsSavingVariables(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -590,14 +615,52 @@ function EventDetailContent() {
               />
             </FieldGroup>
 
-            <div className="flex justify-end">
-              <Button type="submit" size="lg">
-                <Save className="h-4 w-4" aria-hidden="true" />
-                Salvar alterações
+            {saveError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+              >
+                {saveError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {toastMessage && (
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {toastMessage}
+                </span>
+              )}
+              <Button type="submit" size="lg" disabled={isSavingVariables}>
+                {isSavingVariables ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isSavingVariables ? 'Salvando alterações...' : 'Salvar alterações'}
               </Button>
             </div>
           </form>
         </Card>
+      )}
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-950 px-4 py-3 text-sm font-semibold text-white shadow-lg"
+        >
+          <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" aria-hidden="true" />
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            aria-label="Fechar aviso"
+            className="rounded-lg p-1 text-emerald-200 hover:bg-emerald-900 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       )}
 
       {/* ABA 4 — HISTÓRICO */}

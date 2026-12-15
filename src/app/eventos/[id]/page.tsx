@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Calendar,
   CheckCircle2,
   ChefHat,
@@ -29,14 +30,16 @@ import {
   Card,
   EventStatusBadge,
   FieldGroup,
+  NativeDialog,
   fieldInputClass,
 } from '@/components/ui/primitives';
+import { createContractSnapshotFromPackage } from '@/services/EventService';
 import {
   formatDatePtBr,
   getEventOperationalProgress,
   getEventTotalGuests,
 } from '@/lib/eventMetrics';
-import type { EventStatus } from '@/types';
+import type { EventMenuSelectionItem, EventStatus } from '@/types';
 
 type TabKey = 'resumo' | 'cardapio' | 'variaveis' | 'historico';
 
@@ -44,7 +47,8 @@ function EventDetailContent() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { db, updateEvent, deleteEvent } = useMiseFlow();
+  const { db, updateEvent, deleteEvent, canAccessModule } = useMiseFlow();
+  const canEditEvents = canAccessModule('events_write');
 
   const event = useMemo(
     () => db.events.find((e) => e.id === params.id),
@@ -60,6 +64,111 @@ function EventDetailContent() {
   const [isSavingVariables, setIsSavingVariables] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [packageModalOpen, setPackageModalOpen] = useState(false);
+  const [selectedTargetPkgId, setSelectedTargetPkgId] = useState<string>('');
+  const [isChangingPackage, setIsChangingPackage] = useState(false);
+  const [packageChangeError, setPackageChangeError] = useState<string | null>(null);
+
+  const availableOtherPackages = useMemo(
+    () => db.packages.filter((p) => p.id !== event?.contractPackageId),
+    [db.packages, event?.contractPackageId]
+  );
+
+  const targetPkg = useMemo(
+    () => availableOtherPackages.find((p) => p.id === selectedTargetPkgId) ?? null,
+    [availableOtherPackages, selectedTargetPkgId]
+  );
+
+  const packageSwitchPreview = useMemo(() => {
+    if (!event || !targetPkg) {
+      return {
+        keptSelections: [] as EventMenuSelectionItem[],
+        includedAsFixedCount: 0,
+        droppedSelections: [] as EventMenuSelectionItem[],
+      };
+    }
+
+    const keptSelections: EventMenuSelectionItem[] = [];
+    const droppedSelections: EventMenuSelectionItem[] = [];
+    let includedAsFixedCount = 0;
+    const categoryCounts = new Map<string, number>();
+
+    for (const sel of event.contractSnapshot.selections) {
+      const targetRule = targetPkg.categoryRules.find(
+        (r) => r.courseCategory === sel.courseCategory
+      );
+      if (!targetRule) {
+        droppedSelections.push(sel);
+        continue;
+      }
+
+      if (sel.isExtraItem || sel.isCrossPackageSwap) {
+        keptSelections.push(sel);
+        continue;
+      }
+
+      if ((targetRule.fixedDishIds ?? []).includes(sel.selectedDishId)) {
+        includedAsFixedCount += 1;
+        continue;
+      }
+
+      const currentCount = categoryCounts.get(sel.courseCategory) ?? 0;
+      if (
+        targetRule.allowedDishIds.includes(sel.selectedDishId) &&
+        currentCount < targetRule.selectionLimit
+      ) {
+        categoryCounts.set(sel.courseCategory, currentCount + 1);
+        keptSelections.push(sel);
+      } else {
+        droppedSelections.push(sel);
+      }
+    }
+
+    return { keptSelections, includedAsFixedCount, droppedSelections };
+  }, [event, targetPkg]);
+
+  function openPackageModal() {
+    setPackageChangeError(null);
+    setSelectedTargetPkgId(availableOtherPackages[0]?.id ?? '');
+    setPackageModalOpen(true);
+  }
+
+  async function handleConfirmPackageChange() {
+    if (!event || !targetPkg || isChangingPackage) return;
+    setIsChangingPackage(true);
+    setPackageChangeError(null);
+    try {
+      const nowIso = new Date().toISOString();
+      const nextSnapshot = createContractSnapshotFromPackage(
+        targetPkg,
+        packageSwitchPreview.keptSelections,
+        [],
+        nowIso
+      );
+      const auditMsg = `Pacote contratado alterado de ${event.contractSnapshot.packageName} para ${targetPkg.name} (${packageSwitchPreview.keptSelections.length} seleções compatíveis mantidas).`;
+      await updateEvent(
+        {
+          ...event,
+          contractPackageId: targetPkg.id,
+          contractSnapshot: nextSnapshot,
+        },
+        true,
+        auditMsg,
+        true
+      );
+      setPackageModalOpen(false);
+      setFeedback(
+        `Pacote alterado para ${targetPkg.name} e todas as 7 fichas operacionais foram sincronizadas!`
+      );
+      setToastMessage(`Pacote alterado para ${targetPkg.name} com sucesso!`);
+    } catch (err) {
+      setPackageChangeError(
+        err instanceof Error ? err.message : 'Não foi possível trocar o pacote contratado.'
+      );
+    } finally {
+      setIsChangingPackage(false);
+    }
+  }
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -346,14 +455,27 @@ function EventDetailContent() {
       {/* ABA 2 — PERSONALIZAR CARDÁPIO & TROCAS ENTRE PACOTES */}
       {activeTab === 'cardapio' && (
         <div className="space-y-4">
-          <Card className="p-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+          <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
               <UtensilsCrossed className="h-4 w-4 text-amber-600" aria-hidden="true" />
-              <span>Pacote contratado original: {event.contractSnapshot.packageName}</span>
+              <span>Pacote contratado: {event.contractSnapshot.packageName}</span>
             </div>
-            <Badge tone="sky">
-              {event.contractSnapshot.selections.length} pratos selecionados
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="sky">
+                {event.contractSnapshot.selections.length} pratos selecionados
+              </Badge>
+              {canEditEvents && availableOtherPackages.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={openPackageModal}
+                >
+                  <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  Trocar pacote
+                </Button>
+              )}
+            </div>
           </Card>
 
           <EventMenuCustomizer
@@ -643,6 +765,132 @@ function EventDetailContent() {
           </form>
         </Card>
       )}
+
+      <NativeDialog
+        open={packageModalOpen}
+        onClose={() => {
+          if (!isChangingPackage) setPackageModalOpen(false);
+        }}
+        titleId="trocar-pacote-titulo"
+        title="Trocar pacote contratado do evento"
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
+            Pacote atual:{' '}
+            <strong className="text-slate-900">{event.contractSnapshot.packageName}</strong>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-slate-800">
+              Selecione o novo pacote para este evento:
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {availableOtherPackages.map((pkg) => {
+                const isSelected = pkg.id === selectedTargetPkgId;
+                return (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    disabled={isChangingPackage}
+                    onClick={() => {
+                      setSelectedTargetPkgId(pkg.id);
+                      setPackageChangeError(null);
+                    }}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      isSelected
+                        ? 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-200'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">{pkg.name}</span>
+                      <Badge tone={isSelected ? 'amber' : 'neutral'}>
+                        {pkg.categoryRules.length} categorias
+                      </Badge>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {targetPkg && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-slate-700 space-y-1.5">
+              <p className="font-semibold text-slate-900">
+                Prévia da migração para {targetPkg.name}:
+              </p>
+              <ul className="list-disc pl-4 space-y-1">
+                <li>
+                  <strong>{packageSwitchPreview.keptSelections.length}</strong>{' '}
+                  {packageSwitchPreview.keptSelections.length === 1
+                    ? 'seleção compatível será mantida'
+                    : 'seleções compatíveis serão mantidas'}
+                  .
+                </li>
+                {packageSwitchPreview.includedAsFixedCount > 0 && (
+                  <li>
+                    <strong>{packageSwitchPreview.includedAsFixedCount}</strong>{' '}
+                    {packageSwitchPreview.includedAsFixedCount === 1
+                      ? 'item já vem incluso fixo no novo pacote'
+                      : 'itens já vêm inclusos fixos no novo pacote'}
+                    .
+                  </li>
+                )}
+                {packageSwitchPreview.droppedSelections.length > 0 && (
+                  <li className="text-amber-800">
+                    <strong>{packageSwitchPreview.droppedSelections.length}</strong>{' '}
+                    {packageSwitchPreview.droppedSelections.length === 1
+                      ? 'prato não faz parte do novo pacote ou excede o limite e será removido da seleção'
+                      : 'pratos não fazem parte do novo pacote ou excedem o limite e serão removidos da seleção'}
+                    .
+                  </li>
+                )}
+                <li>
+                  As <strong>7 fichas operacionais</strong> serão atualizadas automaticamente após a
+                  troca.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {packageChangeError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+            >
+              {packageChangeError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isChangingPackage}
+              onClick={() => setPackageModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={!targetPkg || isChangingPackage}
+              onClick={handleConfirmPackageChange}
+            >
+              {isChangingPackage ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Trocando pacote...
+                </>
+              ) : (
+                <>
+                  <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  Confirmar troca de pacote
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      </NativeDialog>
 
       {toastMessage && (
         <div

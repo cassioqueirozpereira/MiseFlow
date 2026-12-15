@@ -66,7 +66,12 @@ interface MiseFlowContextValue {
   catalogContext: SheetCatalogContext;
   // Eventos & Clientes
   createEvent: (input: Omit<CreateEventInput, 'clientId'> & { clientId?: string }) => Promise<MiseFlowEvent>;
-  updateEvent: (event: MiseFlowEvent, regenerateSheets?: boolean, auditSummary?: string) => Promise<MiseFlowEvent>;
+  updateEvent: (
+    event: MiseFlowEvent,
+    regenerateSheets?: boolean,
+    auditSummary?: string,
+    replaceContractPackage?: boolean
+  ) => Promise<MiseFlowEvent>;
   deleteEvent: (eventId: string) => Promise<void>;
   swapEventDish: (
     eventId: string,
@@ -323,7 +328,12 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEvent = useCallback(
-    async (event: MiseFlowEvent, shouldRegenerateSheets = false, auditSummary?: string) => {
+    async (
+      event: MiseFlowEvent,
+      shouldRegenerateSheets = false,
+      auditSummary?: string,
+      replaceContractPackage = false
+    ) => {
       if (persistenceMode === 'postgres-api') {
         return runServerMutation(async () => {
           let saved: MiseFlowEvent;
@@ -383,10 +393,20 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
               }
               saved = latest;
             } else {
-              saved = await updateEventOnServer(event, shouldRegenerateSheets, auditSummary);
+              saved = await updateEventOnServer(
+                event,
+                shouldRegenerateSheets,
+                auditSummary,
+                replaceContractPackage
+              );
             }
           } else {
-            saved = await updateEventOnServer(event, shouldRegenerateSheets, auditSummary);
+            saved = await updateEventOnServer(
+              event,
+              shouldRegenerateSheets,
+              auditSummary,
+              replaceContractPackage
+            );
           }
 
           setDb((prev) => ({

@@ -151,7 +151,8 @@ export async function createEventOnServer(
 export async function updateEventOnServer(
   event: MiseFlowEvent,
   regenerateSheets = false,
-  auditSummary?: string
+  auditSummary?: string,
+  replaceContractPackage = false
 ): Promise<MiseFlowEvent> {
   const res = await requestJson<{ event: MiseFlowEvent }>(
     `/api/events/${encodeURIComponent(event.id)}`,
@@ -162,6 +163,7 @@ export async function updateEventOnServer(
         regenerateSheets,
         auditSummary,
         expectedVersion: event.version,
+        replaceContractPackage,
       }),
     }
   );

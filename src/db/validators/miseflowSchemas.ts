@@ -683,6 +683,7 @@ export const CreateEventRequestSchema = z.object({
 export const UpdateEventRequestSchema = z.object({
   event: MiseFlowEventSchema,
   regenerateSheets: z.boolean().optional().default(false),
+  replaceContractPackage: z.boolean().optional().default(false),
   auditSummary: z.string().optional(),
   expectedVersion: z.number().int().positive().optional(),
 });

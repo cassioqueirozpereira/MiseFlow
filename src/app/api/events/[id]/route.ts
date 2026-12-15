@@ -41,6 +41,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const event = await updateEventForTenant(db, tenantId, body.event, {
       regenerateSheets: body.regenerateSheets,
+      replaceContractPackage: body.replaceContractPackage,
       auditSummary: body.auditSummary,
       expectedVersion: body.expectedVersion,
     });

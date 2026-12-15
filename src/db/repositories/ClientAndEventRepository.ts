@@ -15,6 +15,7 @@ import {
   eventWaiterDrinks,
   eventWaiterSetups,
   events,
+  menuPackages,
 } from '../schema';
 import {
   createEventWithSheets,
@@ -951,12 +952,45 @@ export async function syncEventChildrenInTx(
   tx: DbExecutor,
   tenantId: string,
   event: MiseFlowEvent,
-  options: { preserveImmutableSnapshot: boolean }
+  options: { preserveImmutableSnapshot: boolean; allowSnapshotReplace?: boolean }
 ): Promise<void> {
   const now = new Date();
   const snap = event.contractSnapshot;
 
-  if (options.preserveImmutableSnapshot) {
+  if (options.allowSnapshotReplace) {
+    // Troca explícita do pacote contratado deste evento: substitui o snapshot congelado pelo novo pacote
+    await tx
+      .insert(eventContractSnapshots)
+      .values({
+        eventId: event.id,
+        tenantId,
+        packageId: snap.packageId,
+        packageSlug: snap.packageSlug,
+        packageName: snap.packageName,
+        snapshotAt: new Date(snap.snapshotAt),
+        staffRules: snap.staffRules,
+        crystalGlassIncluded: snap.crystalGlassIncluded,
+        categoryRules: snap.categoryRules,
+        removedDishIds: snap.removedDishIds,
+        version: 1,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: eventContractSnapshots.eventId,
+        setWhere: eq(eventContractSnapshots.tenantId, tenantId),
+        set: {
+          packageId: snap.packageId,
+          packageSlug: snap.packageSlug,
+          packageName: snap.packageName,
+          snapshotAt: new Date(snap.snapshotAt),
+          staffRules: snap.staffRules,
+          crystalGlassIncluded: snap.crystalGlassIncluded,
+          categoryRules: snap.categoryRules,
+          removedDishIds: snap.removedDishIds,
+          updatedAt: now,
+        },
+      });
+  } else if (options.preserveImmutableSnapshot) {
     // Integridade contratual: apenas removedDishIds pode ser atualizado sem alterar o pacote congelado
     await tx
       .insert(eventContractSnapshots)
@@ -1279,6 +1313,7 @@ export async function updateEventForTenant(
   event: MiseFlowEvent,
   options?: {
     regenerateSheets?: boolean;
+    replaceContractPackage?: boolean;
     auditSummary?: string;
     expectedVersion?: number;
   }
@@ -1324,6 +1359,16 @@ export async function updateEventForTenant(
       finalEvent.updatedAt = nowIso;
     }
 
+    if (options?.replaceContractPackage) {
+      const [targetPkg] = await tx
+        .select({ id: menuPackages.id })
+        .from(menuPackages)
+        .where(and(eq(menuPackages.id, finalEvent.contractPackageId), eq(menuPackages.tenantId, tenantId)));
+      if (!targetPkg) {
+        throw new EntityNotFoundError('Pacote de cardápio', finalEvent.contractPackageId);
+      }
+    }
+
     const expectedVersion = options?.expectedVersion ?? event.version ?? existing.version;
     const updated = await tx
       .update(events)
@@ -1345,6 +1390,9 @@ export async function updateEventForTenant(
         specialGuestsCount: finalEvent.specialGuestsCount,
         staffGuestsCount: finalEvent.staffGuestsCount,
         status: finalEvent.status,
+        ...(options?.replaceContractPackage
+          ? { contractPackageId: finalEvent.contractPackageId }
+          : {}),
         meatDepartureForecast: finalEvent.operationalSheets.meatDepartureForecast ?? null,
         sheetsGeneratedAt: new Date(finalEvent.operationalSheets.generatedAt),
         version: existing.version + 1,
@@ -1363,7 +1411,10 @@ export async function updateEventForTenant(
       throw new ConcurrencyConflictError('Evento', finalEvent.id, expectedVersion, existing.version);
     }
 
-    await syncEventChildrenInTx(tx, tenantId, finalEvent, { preserveImmutableSnapshot: true });
+    await syncEventChildrenInTx(tx, tenantId, finalEvent, {
+      preserveImmutableSnapshot: !options?.replaceContractPackage,
+      allowSnapshotReplace: Boolean(options?.replaceContractPackage),
+    });
     const hydrated = await getEventByIdForTenant(tx, tenantId, finalEvent.id);
     if (!hydrated) {
       throw new EntityNotFoundError('Evento', finalEvent.id);

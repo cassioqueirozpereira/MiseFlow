@@ -33,7 +33,10 @@ import {
   NativeDialog,
   fieldInputClass,
 } from '@/components/ui/primitives';
-import { createContractSnapshotFromPackage } from '@/services/EventService';
+import {
+  applyPackageSwitchToEvent,
+  buildPackageSwitchPreview,
+} from '@/services/EventService';
 import {
   formatDatePtBr,
   getEventOperationalProgress,
@@ -164,44 +167,7 @@ function EventDetailContent() {
         droppedSelections: [] as EventMenuSelectionItem[],
       };
     }
-
-    const keptSelections: EventMenuSelectionItem[] = [];
-    const droppedSelections: EventMenuSelectionItem[] = [];
-    let includedAsFixedCount = 0;
-    const categoryCounts = new Map<string, number>();
-
-    for (const sel of event.contractSnapshot.selections) {
-      const targetRule = targetPkg.categoryRules.find(
-        (r) => r.courseCategory === sel.courseCategory
-      );
-      if (!targetRule) {
-        droppedSelections.push(sel);
-        continue;
-      }
-
-      if (sel.isExtraItem || sel.isCrossPackageSwap) {
-        keptSelections.push(sel);
-        continue;
-      }
-
-      if ((targetRule.fixedDishIds ?? []).includes(sel.selectedDishId)) {
-        includedAsFixedCount += 1;
-        continue;
-      }
-
-      const currentCount = categoryCounts.get(sel.courseCategory) ?? 0;
-      if (
-        targetRule.allowedDishIds.includes(sel.selectedDishId) &&
-        currentCount < targetRule.selectionLimit
-      ) {
-        categoryCounts.set(sel.courseCategory, currentCount + 1);
-        keptSelections.push(sel);
-      } else {
-        droppedSelections.push(sel);
-      }
-    }
-
-    return { keptSelections, includedAsFixedCount, droppedSelections };
+    return buildPackageSwitchPreview(event.contractSnapshot.selections, targetPkg);
   }, [event, targetPkg]);
 
   function openPackageModal() {
@@ -216,23 +182,10 @@ function EventDetailContent() {
     setPackageChangeError(null);
     try {
       const nowIso = new Date().toISOString();
-      const nextSnapshot = createContractSnapshotFromPackage(
-        targetPkg,
-        packageSwitchPreview.keptSelections,
-        [],
-        nowIso
-      );
-      const auditMsg = `Pacote contratado alterado de ${event.contractSnapshot.packageName} para ${targetPkg.name} (${packageSwitchPreview.keptSelections.length} seleções compatíveis mantidas).`;
-      await updateEvent(
-        {
-          ...event,
-          contractPackageId: targetPkg.id,
-          contractSnapshot: nextSnapshot,
-        },
-        true,
-        auditMsg,
-        true
-      );
+      const { event: nextEvent, preview } = applyPackageSwitchToEvent(event, targetPkg, nowIso);
+      const auditMsg = `Pacote contratado alterado de ${event.contractSnapshot.packageName} para ${targetPkg.name} (${preview.keptSelections.length} seleções compatíveis mantidas).`;
+      await updateEvent(nextEvent, true, auditMsg, true);
+      setDraftMenu(null);
       setPackageModalOpen(false);
       setFeedback(
         `Pacote alterado para ${targetPkg.name} e todas as 7 fichas operacionais foram sincronizadas!`

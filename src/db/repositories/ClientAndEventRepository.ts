@@ -1340,12 +1340,23 @@ export async function updateEventForTenant(
     const nowIso = new Date().toISOString();
     let finalEvent = structuredClone(event);
 
+    if (options?.replaceContractPackage) {
+      const [targetPkg] = await tx
+        .select({ id: menuPackages.id })
+        .from(menuPackages)
+        .where(and(eq(menuPackages.id, finalEvent.contractPackageId), eq(menuPackages.tenantId, tenantId)));
+      if (!targetPkg) {
+        throw new EntityNotFoundError('Pacote de cardápio', finalEvent.contractPackageId);
+      }
+    }
+
     if (options?.regenerateSheets) {
       const catalog = await loadSheetCatalogContextInTx(tx, tenantId);
       finalEvent = regenerateEventSheets(
         finalEvent,
         catalog,
-        options.auditSummary ?? 'Evento atualizado e fichas operacionais sincronizadas.'
+        options.auditSummary ?? 'Evento atualizado e fichas operacionais sincronizadas.',
+        { replaceContractPackage: Boolean(options?.replaceContractPackage) }
       );
     } else if (options?.auditSummary) {
       finalEvent.auditLog.push({
@@ -1357,16 +1368,6 @@ export async function updateEventForTenant(
       finalEvent.updatedAt = nowIso;
     } else {
       finalEvent.updatedAt = nowIso;
-    }
-
-    if (options?.replaceContractPackage) {
-      const [targetPkg] = await tx
-        .select({ id: menuPackages.id })
-        .from(menuPackages)
-        .where(and(eq(menuPackages.id, finalEvent.contractPackageId), eq(menuPackages.tenantId, tenantId)));
-      if (!targetPkg) {
-        throw new EntityNotFoundError('Pacote de cardápio', finalEvent.contractPackageId);
-      }
     }
 
     const expectedVersion = options?.expectedVersion ?? event.version ?? existing.version;

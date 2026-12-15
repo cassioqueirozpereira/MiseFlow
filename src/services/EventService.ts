@@ -62,6 +62,96 @@ export function createContractSnapshotFromPackage(
   };
 }
 
+export interface PackageSwitchPreviewResult {
+  keptSelections: EventMenuSelectionItem[];
+  includedAsFixedCount: number;
+  droppedSelections: EventMenuSelectionItem[];
+}
+
+const EXPLICIT_EXTRA_NOTE = 'Item extra adicionado ao cardápio do evento';
+
+/**
+ * Calcula a migração de seleções para um novo pacote, normalizando sourcePackageId,
+ * isCrossPackageSwap e isExtraItem conforme as regras da categoria de destino.
+ */
+export function buildPackageSwitchPreview(
+  selections: EventMenuSelectionItem[],
+  targetPkg: MenuPackage
+): PackageSwitchPreviewResult {
+  const keptSelections: EventMenuSelectionItem[] = [];
+  const droppedSelections: EventMenuSelectionItem[] = [];
+  let includedAsFixedCount = 0;
+  const categoryCounts = new Map<string, number>();
+
+  for (const sel of selections) {
+    const targetRule = targetPkg.categoryRules.find(
+      (r) => r.courseCategory === sel.courseCategory
+    );
+    if (!targetRule) {
+      droppedSelections.push(sel);
+      continue;
+    }
+
+    if ((targetRule.fixedDishIds ?? []).includes(sel.selectedDishId)) {
+      includedAsFixedCount += 1;
+      continue;
+    }
+
+    const isAllowedInTarget = targetRule.allowedDishIds.includes(sel.selectedDishId);
+    const isTargetOptionalExtra = Boolean(targetRule.isOptionalExtra && !targetRule.isIncluded);
+    const isExplicitExtra = sel.isExtraItem && sel.notes === EXPLICIT_EXTRA_NOTE;
+
+    if (isExplicitExtra || (sel.isCrossPackageSwap && !isAllowedInTarget)) {
+      keptSelections.push({
+        ...sel,
+        sourcePackageId: isAllowedInTarget ? targetPkg.id : sel.sourcePackageId,
+        isCrossPackageSwap: isAllowedInTarget ? false : sel.sourcePackageId !== targetPkg.id,
+        isExtraItem: isExplicitExtra ? true : sel.isExtraItem,
+      });
+      continue;
+    }
+
+    const currentCount = categoryCounts.get(sel.courseCategory) ?? 0;
+    if (isAllowedInTarget && currentCount < targetRule.selectionLimit) {
+      categoryCounts.set(sel.courseCategory, currentCount + 1);
+      keptSelections.push({
+        ...sel,
+        sourcePackageId: targetPkg.id,
+        isCrossPackageSwap: false,
+        isExtraItem: isTargetOptionalExtra,
+      });
+    } else {
+      droppedSelections.push(sel);
+    }
+  }
+
+  return { keptSelections, includedAsFixedCount, droppedSelections };
+}
+
+export function applyPackageSwitchToEvent(
+  event: MiseFlowEvent,
+  targetPkg: MenuPackage,
+  timestamp?: string
+): { event: MiseFlowEvent; preview: PackageSwitchPreviewResult } {
+  const nowIso = timestamp ?? new Date().toISOString();
+  const preview = buildPackageSwitchPreview(event.contractSnapshot.selections, targetPkg);
+  const nextSnapshot = createContractSnapshotFromPackage(
+    targetPkg,
+    preview.keptSelections,
+    [],
+    nowIso
+  );
+
+  return {
+    event: {
+      ...event,
+      contractPackageId: targetPkg.id,
+      contractSnapshot: nextSnapshot,
+    },
+    preview,
+  };
+}
+
 export function createEventWithSheets(
   input: CreateEventInput,
   catalog: SheetCatalogContext
@@ -201,7 +291,8 @@ export function swapEventMenuDish(
 export function regenerateEventSheets(
   event: MiseFlowEvent,
   catalog: SheetCatalogContext,
-  auditReason = 'Fichas operacionais regeneradas a partir do cardápio.'
+  auditReason = 'Fichas operacionais regeneradas a partir do cardápio.',
+  options?: { replaceContractPackage?: boolean }
 ): MiseFlowEvent {
   const nowIso = new Date().toISOString();
   const cloned = structuredClone(event);
@@ -216,6 +307,7 @@ export function regenerateEventSheets(
       contractSnapshot: cloned.contractSnapshot,
       variables: cloned.variables,
       previousSheets: cloned.operationalSheets,
+      packageChanged: Boolean(options?.replaceContractPackage),
     },
     catalog
   );

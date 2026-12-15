@@ -46,6 +46,23 @@ export function EventMenuCustomizer({
     return supportsPlusTwo && isExpanded ? rule.selectionLimit + 2 : rule.selectionLimit;
   };
 
+  const isOutOfQuotaExtra = (
+    sel: EventMenuSelectionItem,
+    rule: PackageCategoryRule
+  ): boolean => {
+    if (sel.notes === 'Item extra adicionado ao cardápio do evento') {
+      return true;
+    }
+    if (
+      rule.isOptionalExtra &&
+      !rule.isIncluded &&
+      rule.allowedDishIds.includes(sel.selectedDishId)
+    ) {
+      return false;
+    }
+    return sel.isExtraItem;
+  };
+
   const toggleDishInRule = (rule: PackageCategoryRule, dishId: string) => {
     const existing = selections.find(
       (s) => s.selectedDishId === dishId && s.courseCategory === rule.courseCategory
@@ -60,7 +77,7 @@ export function EventMenuCustomizer({
     }
 
     const regularCount = selections.filter(
-      (s) => s.courseCategory === rule.courseCategory && !s.isExtraItem
+      (s) => s.courseCategory === rule.courseCategory && !isOutOfQuotaExtra(s, rule)
     ).length;
     const effectiveLimit = getEffectiveLimit(rule, regularCount);
 
@@ -80,7 +97,7 @@ export function EventMenuCustomizer({
       selectedDishId: dishId,
       sourcePackageId: contractPackageId,
       isCrossPackageSwap: false,
-      isExtraItem: false,
+      isExtraItem: Boolean(rule.isOptionalExtra && !rule.isIncluded),
       notes: isExpandedExtraSlot ? 'Entrada extra adicional (+2 opções)' : undefined,
     };
 
@@ -215,7 +232,9 @@ export function EventMenuCustomizer({
         const categorySelections = selections.filter(
           (s) => s.courseCategory === rule.courseCategory
         );
-        const regularSelectedCount = categorySelections.filter((s) => !s.isExtraItem).length;
+        const regularSelectedCount = categorySelections.filter(
+          (s) => !isOutOfQuotaExtra(s, rule)
+        ).length;
         const effectiveLimit = getEffectiveLimit(rule, regularSelectedCount);
         const supportsPlusTwo =
           rule.courseCategory === 'entradas_volantes' && rule.selectionLimit === 4;
@@ -438,7 +457,10 @@ export function EventMenuCustomizer({
 
             {/* Itens trocados entre pacotes ou adicionados como extras */}
             {categorySelections.some(
-              (s) => s.isCrossPackageSwap || s.isExtraItem || !rule.allowedDishIds.includes(s.selectedDishId)
+              (s) =>
+                s.isCrossPackageSwap ||
+                isOutOfQuotaExtra(s, rule) ||
+                !rule.allowedDishIds.includes(s.selectedDishId)
             ) && (
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
@@ -448,7 +470,7 @@ export function EventMenuCustomizer({
                   .filter(
                     (s) =>
                       s.isCrossPackageSwap ||
-                      s.isExtraItem ||
+                      isOutOfQuotaExtra(s, rule) ||
                       !rule.allowedDishIds.includes(s.selectedDishId)
                   )
                   .map((sel) => {

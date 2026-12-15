@@ -425,7 +425,8 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
         finalEvent = regenerateEventSheets(
           finalEvent,
           catalogContext,
-          auditSummary ?? 'Evento atualizado e fichas operacionais sincronizadas.'
+          auditSummary ?? 'Evento atualizado e fichas operacionais sincronizadas.',
+          { replaceContractPackage }
         );
       } else if (auditSummary) {
         finalEvent.auditLog.push({

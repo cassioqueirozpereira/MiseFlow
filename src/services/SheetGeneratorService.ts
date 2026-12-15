@@ -33,6 +33,8 @@ export interface SheetGenerationInput {
   contractSnapshot: EventContractSnapshot;
   variables: EventVariables;
   previousSheets?: EventOperationalSheets;
+  /** Indica troca de pacote contratado para atualizar padrões de contrato (ex.: taça de cristal) sem sobrescrever customizações manuais */
+  packageChanged?: boolean;
   timestamp?: string;
 }
 
@@ -404,18 +406,49 @@ export function generateOperationalSheets(
   ];
 
   const prevWaiter = prev?.waiterSetup;
+  const resolvedGlassType = (() => {
+    const defaultGlassType = input.contractSnapshot.crystalGlassIncluded
+      ? 'cristal'
+      : 'vidro_lirio';
+    if (!prevWaiter) return defaultGlassType;
+    if (!input.packageChanged) return prevWaiter.tableSetup.glassType;
+    const prevGlass = prevWaiter.tableSetup.glassType;
+    if (input.contractSnapshot.crystalGlassIncluded) {
+      return prevGlass === 'vidro_lirio' || prevGlass === 'nao_definido'
+        ? 'cristal'
+        : prevGlass;
+    }
+    return prevGlass === 'cristal' || prevGlass === 'nao_definido'
+      ? 'vidro_lirio'
+      : prevGlass;
+  })();
+
   const waiterSetup: WaiterSetupSheet = prevWaiter
     ? {
         ...prevWaiter,
+        tableSetup: {
+          ...prevWaiter.tableSetup,
+          glassType: resolvedGlassType,
+        },
         receptionSetup: {
           ...prevWaiter.receptionSetup,
           flavoredWaterIncluded: hasFlavoredWater,
           icedTeaIncluded: hasIcedTea,
         },
-        coffeeTableSetup: {
-          ...prevWaiter.coffeeTableSetup,
-          included: hasCoffeeTable,
-        },
+        coffeeTableSetup:
+          input.packageChanged && hasCoffeeTable && !prevWaiter.coffeeTableSetup.included
+            ? {
+                ...prevWaiter.coffeeTableSetup,
+                included: true,
+                hasSamovar: true,
+                hasCups: true,
+                hasSweetenerAndSugar: true,
+                hasPetitFour: true,
+              }
+            : {
+                ...prevWaiter.coffeeTableSetup,
+                included: hasCoffeeTable,
+              },
         lateNightSnackSetup: {
           ...prevWaiter.lateNightSnackSetup,
           included: Boolean(lateNightDish),
@@ -424,7 +457,10 @@ export function generateOperationalSheets(
         cakeAndDessertsSetup: {
           ...prevWaiter.cakeAndDessertsSetup,
           platedDessertFromKitchen:
-            dessertDish?.name ?? prevWaiter.cakeAndDessertsSetup.platedDessertFromKitchen,
+            dessertDish?.name ??
+            (input.packageChanged
+              ? undefined
+              : prevWaiter.cakeAndDessertsSetup.platedDessertFromKitchen),
         },
       }
     : {

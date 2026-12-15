@@ -46,6 +46,28 @@ export interface SheetCatalogContext {
   dishes: Dish[];
 }
 
+/**
+ * Resolve flags operacionais de corte de carne diferenciando padrões automáticos
+ * (vinculado vs. sem vínculo no cardápio) de edições manuais do usuário.
+ */
+function resolveMeatOperationFlag(
+  prevValue: boolean | undefined,
+  wasLinked: boolean,
+  isLinked: boolean,
+  defaultWhenLinked: boolean,
+  defaultWhenUnlinked = false
+): boolean {
+  const targetAutoValue = isLinked ? defaultWhenLinked : defaultWhenUnlinked;
+  if (prevValue === undefined) {
+    return targetAutoValue;
+  }
+  const prevAutoValue = wasLinked ? defaultWhenLinked : defaultWhenUnlinked;
+  if (prevValue !== prevAutoValue) {
+    return prevValue;
+  }
+  return targetAutoValue;
+}
+
 function getUnitLabel(settings: AppSettingsCatalog, unitId: string): string {
   return settings.units.find((u) => u.id === unitId)?.code ?? unitId.toUpperCase();
 }
@@ -189,6 +211,9 @@ export function generateOperationalSheets(
       const linkedDishes = Array.from(
         new Map((meatToDishes.get(cut.id) ?? []).map((d) => [d.id, d])).values()
       );
+      const wasLinked = (prevItem?.sourceDishIds.length ?? 0) > 0;
+      const isLinked = linkedDishes.length > 0;
+
       return {
         id: prevItem?.id ?? `${input.eventId}_sheet_meat_${cut.id}`,
         meatCutId: cut.id,
@@ -196,10 +221,9 @@ export function generateOperationalSheets(
         name: cut.name,
         unitId: cut.defaultUnitId,
         unitLabel: cut.unitLabel,
-        contextNote:
-          linkedDishes.length > 0
-            ? linkedDishes.map((d) => d.name).join(' · ')
-            : undefined,
+        contextNote: isLinked
+          ? linkedDishes.map((d) => d.name).join(' · ')
+          : undefined,
         sourceDishIds: linkedDishes.map((d) => d.id),
         quantity: calculationEngine.resolveQuantity(
           'meat',
@@ -207,10 +231,27 @@ export function generateOperationalSheets(
           cut.defaultUnitId,
           calcContext
         ),
-        temperar: prevItem?.temperar ?? (linkedDishes.length > 0 ? cut.defaultTemperar : false),
-        levarGrelhado: prevItem?.levarGrelhado ?? cut.defaultLevarGrelhado,
-        levarReserva:
-          prevItem?.levarReserva ?? (linkedDishes.length > 0 ? cut.defaultLevarReserva : false),
+        temperar: resolveMeatOperationFlag(
+          prevItem?.temperar,
+          wasLinked,
+          isLinked,
+          cut.defaultTemperar,
+          false
+        ),
+        levarGrelhado: resolveMeatOperationFlag(
+          prevItem?.levarGrelhado,
+          wasLinked,
+          isLinked,
+          cut.defaultLevarGrelhado,
+          cut.defaultLevarGrelhado
+        ),
+        levarReserva: resolveMeatOperationFlag(
+          prevItem?.levarReserva,
+          wasLinked,
+          isLinked,
+          cut.defaultLevarReserva,
+          false
+        ),
         notes: prevItem?.notes ?? cut.notes,
       };
     });

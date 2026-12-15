@@ -68,6 +68,83 @@ function EventDetailContent() {
   const [selectedTargetPkgId, setSelectedTargetPkgId] = useState<string>('');
   const [isChangingPackage, setIsChangingPackage] = useState(false);
   const [packageChangeError, setPackageChangeError] = useState<string | null>(null);
+  const [draftMenu, setDraftMenu] = useState<{
+    baseKey: string;
+    selections: EventMenuSelectionItem[];
+    removedDishIds: string[];
+  } | null>(null);
+  const [isSavingMenu, setIsSavingMenu] = useState(false);
+  const [menuSaveError, setMenuSaveError] = useState<string | null>(null);
+
+  const eventMenuBaseKey = event
+    ? `${event.id}:${event.version ?? 0}:${event.contractPackageId}`
+    : '';
+
+  const activeMenuDraft =
+    draftMenu && draftMenu.baseKey === eventMenuBaseKey ? draftMenu : null;
+
+  const draftSelections = useMemo(
+    () =>
+      activeMenuDraft
+        ? activeMenuDraft.selections
+        : (event?.contractSnapshot.selections ?? []),
+    [activeMenuDraft, event?.contractSnapshot.selections]
+  );
+
+  const draftRemovedDishIds = useMemo(
+    () =>
+      activeMenuDraft
+        ? activeMenuDraft.removedDishIds
+        : (event?.contractSnapshot.removedDishIds ?? []),
+    [activeMenuDraft, event?.contractSnapshot.removedDishIds]
+  );
+
+  const hasMenuChanges = useMemo(() => {
+    if (!event || !activeMenuDraft) return false;
+    return (
+      JSON.stringify(activeMenuDraft.selections) !==
+        JSON.stringify(event.contractSnapshot.selections) ||
+      JSON.stringify(activeMenuDraft.removedDishIds) !==
+        JSON.stringify(event.contractSnapshot.removedDishIds)
+    );
+  }, [activeMenuDraft, event]);
+
+  function handleCancelMenuChanges() {
+    if (!event || isSavingMenu) return;
+    setDraftMenu(null);
+    setMenuSaveError(null);
+    setToastMessage('Alterações do cardápio descartadas.');
+  }
+
+  async function handleSaveMenuChanges() {
+    if (!event || isSavingMenu || !hasMenuChanges) return;
+    setIsSavingMenu(true);
+    setMenuSaveError(null);
+    try {
+      const updated = {
+        ...event,
+        contractSnapshot: {
+          ...event.contractSnapshot,
+          selections: draftSelections,
+          removedDishIds: draftRemovedDishIds,
+        },
+      };
+      await updateEvent(
+        updated,
+        true,
+        'Cardápio do evento atualizado com regeneração automática das fichas.'
+      );
+      setDraftMenu(null);
+      setFeedback('Cardápio atualizado e todas as 7 fichas do evento foram sincronizadas!');
+      setToastMessage('Cardápio salvo e fichas atualizadas com sucesso!');
+    } catch (err) {
+      setMenuSaveError(
+        err instanceof Error ? err.message : 'Erro ao salvar as alterações do cardápio.'
+      );
+    } finally {
+      setIsSavingMenu(false);
+    }
+  }
 
   const availableOtherPackages = useMemo(
     () => db.packages.filter((p) => p.id !== event?.contractPackageId),
@@ -462,13 +539,17 @@ function EventDetailContent() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="sky">
-                {event.contractSnapshot.selections.length} pratos selecionados
+                {draftSelections.length} pratos selecionados
               </Badge>
+              {hasMenuChanges && (
+                <Badge tone="amber">Alterações não salvas</Badge>
+              )}
               {canEditEvents && availableOtherPackages.length > 0 && (
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
+                  disabled={isSavingMenu}
                   onClick={openPackageModal}
                 >
                   <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
@@ -481,26 +562,64 @@ function EventDetailContent() {
           <EventMenuCustomizer
             contractPackageId={event.contractPackageId}
             categoryRules={event.contractSnapshot.categoryRules}
-            selections={event.contractSnapshot.selections}
-            removedDishIds={event.contractSnapshot.removedDishIds}
-            showSyncHint
-            onChange={async (nextSelections, nextRemoved) => {
-              const updated = {
-                ...event,
-                contractSnapshot: {
-                  ...event.contractSnapshot,
-                  selections: nextSelections,
-                  removedDishIds: nextRemoved,
-                },
-              };
-              await updateEvent(
-                updated,
-                true,
-                'Cardápio do evento atualizado com regeneração automática das fichas.'
-              );
-              setFeedback('Cardápio atualizado e todas as fichas do evento foram sincronizadas!');
+            selections={draftSelections}
+            removedDishIds={draftRemovedDishIds}
+            showSyncHint={false}
+            onChange={(nextSelections, nextRemoved) => {
+              setDraftMenu({
+                baseKey: eventMenuBaseKey,
+                selections: nextSelections,
+                removedDishIds: nextRemoved,
+              });
+              setMenuSaveError(null);
             }}
           />
+
+          <Card className="p-4 sm:p-5 space-y-3 border-slate-200 bg-white">
+            {menuSaveError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              >
+                {menuSaveError}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-slate-600">
+                {hasMenuChanges
+                  ? 'Você possui alterações pendentes. Clique em Salvar para gravar no banco e atualizar as 7 fichas operacionais.'
+                  : 'Todas as escolhas do cardápio estão salvas e sincronizadas com as 7 fichas.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!hasMenuChanges || isSavingMenu}
+                  onClick={handleCancelMenuChanges}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!hasMenuChanges || isSavingMenu}
+                  onClick={handleSaveMenuChanges}
+                >
+                  {isSavingMenu ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Salvando cardápio...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                      Salvar alterações do cardápio
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </Card>
         </div>
       )}
 

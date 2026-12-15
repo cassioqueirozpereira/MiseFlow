@@ -543,6 +543,11 @@ export function EventMenuCustomizer({
                 autoFocus
                 value={modalSearch}
                 onChange={(e) => setModalSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                  }
+                }}
                 placeholder="Digite o nome do prato ou molho..."
                 className={`${fieldInputClass} pl-9`}
               />

@@ -180,9 +180,8 @@ export default function NewEventWizardPage() {
     return () => window.clearTimeout(fallbackTimer);
   }, [createdEvent]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPackage || isSubmitting) return;
+  const submitCreateEvent = async () => {
+    if (step !== 4 || !selectedPackage || isSubmitting) return;
     if (createdEvent) {
       const targetUrl = `/eventos/${createdEvent.id}?criado=1`;
       router.replace(targetUrl);
@@ -238,6 +237,14 @@ export default function NewEventWizardPage() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // Na Etapa 1..3, Enter avança o wizard; na Etapa 4, apenas o clique explícito em "Concluir e gerar fichas" cria o evento.
+    if (step < 4) {
+      goToStep(step + 1);
     }
   };
 
@@ -312,7 +319,7 @@ export default function NewEventWizardPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleFormSubmit} className="space-y-6">
         {/* ETAPA 1 */}
         {step === 1 && (
           <Card className="p-5 sm:p-6 space-y-5">
@@ -817,12 +824,18 @@ export default function NewEventWizardPage() {
 
           <div className="flex gap-3">
             {step < 4 ? (
-              <Button variant="primary" size="lg" onClick={() => goToStep(step + 1)}>
+              <Button
+                key="btn-next-step"
+                type="button"
+                variant="primary"
+                size="lg"
+                onClick={() => goToStep(step + 1)}
+              >
                 Avançar
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
             ) : createdEvent ? (
-              <Link href={`/eventos/${createdEvent.id}?criado=1`}>
+              <Link key="btn-open-created" href={`/eventos/${createdEvent.id}?criado=1`}>
                 <Button type="button" variant="primary" size="lg">
                   <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                   Abrir evento criado
@@ -830,7 +843,14 @@ export default function NewEventWizardPage() {
                 </Button>
               </Link>
             ) : (
-              <Button type="submit" variant="primary" size="lg" disabled={isSubmitting}>
+              <Button
+                key="btn-submit-event"
+                type="button"
+                variant="primary"
+                size="lg"
+                disabled={isSubmitting}
+                onClick={submitCreateEvent}
+              >
                 <Sparkles className="h-5 w-5" aria-hidden="true" />
                 {isSubmitting ? 'Gerando fichas...' : 'Concluir e gerar fichas'}
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

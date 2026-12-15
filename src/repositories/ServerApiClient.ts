@@ -25,6 +25,7 @@ export type {
 import type { MigrationMode, MigrationReport, TenantIntegritySummary } from '@/db/repositories/MigrationRepository';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+export const EVENT_CREATE_TIMEOUT_MS = 30_000;
 const MIGRATION_TIMEOUT_MS = 45_000;
 const RETRY_DELAYS_MS = [150, 450];
 
@@ -48,7 +49,11 @@ export class ServerApiError extends Error {
   }
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_TIMEOUT_MS
+): Promise<T> {
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
@@ -59,7 +64,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
           'Content-Type': 'application/json',
           ...(init?.headers ?? {}),
         },
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (response.ok) {
@@ -133,10 +138,14 @@ export async function createEventOnServer(
     contractPackageId: string;
   }
 ): Promise<{ event: MiseFlowEvent; client: Client }> {
-  return requestJson<{ event: MiseFlowEvent; client: Client }>('/api/events', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+  return requestJson<{ event: MiseFlowEvent; client: Client }>(
+    '/api/events',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+    EVENT_CREATE_TIMEOUT_MS
+  );
 }
 
 export async function updateEventOnServer(

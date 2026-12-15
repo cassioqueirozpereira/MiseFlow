@@ -1265,13 +1265,11 @@ export async function createEventForTenant(
       catalog
     );
 
-    await insertFullEventInTx(tx, tenantId, created);
-    const hydrated = await getEventByIdForTenant(tx, tenantId, created.id);
-    if (!hydrated) {
-      throw new EntityNotFoundError('Evento recém-criado', created.id);
-    }
-
-    return { event: hydrated, client: resolvedClient };
+    // insertFullEventInTx já grava todas as tabelas filhas na mesma transação e devolve
+    // o objeto MiseFlowEvent completo (versão 1, contrato, variáveis, histórico e 7 fichas),
+    // evitando 13 consultas extras de re-hidratação.
+    const persisted = await insertFullEventInTx(tx, tenantId, created);
+    return { event: persisted, client: resolvedClient };
   });
 }
 

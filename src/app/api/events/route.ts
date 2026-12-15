@@ -7,6 +7,8 @@ import {
 } from '@/db/validators/miseflowSchemas';
 import { handleApiError, parseJsonBody, requireAuthenticatedContext } from '../_utils';
 
+export const maxDuration = 60;
+
 export async function GET(request: NextRequest) {
   try {
     const { db, tenantId } = await requireAuthenticatedContext(request, 'operational:read');

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -36,6 +37,7 @@ export default function NewEventWizardPage() {
   const [step, setStep] = useState<number>(1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createdEvent, setCreatedEvent] = useState<{ id: string; name: string } | null>(null);
 
   // Etapa 1 — Informações do evento
   const [name, setName] = useState('');
@@ -166,9 +168,27 @@ export default function NewEventWizardPage() {
     setNewVarValue('');
   };
 
+  useEffect(() => {
+    if (!createdEvent || typeof window === 'undefined') return;
+    const absoluteTarget = new URL(
+      `/eventos/${createdEvent.id}?criado=1`,
+      window.location.origin
+    ).href;
+    const fallbackTimer = window.setTimeout(() => {
+      window.location.assign(absoluteTarget);
+    }, 1800);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [createdEvent]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPackage) return;
+    if (!selectedPackage || isSubmitting) return;
+    if (createdEvent) {
+      const targetUrl = `/eventos/${createdEvent.id}?criado=1`;
+      router.replace(targetUrl);
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -202,9 +222,21 @@ export default function NewEventWizardPage() {
           customVariables,
         },
       });
-      router.push(`/eventos/${created.id}?criado=1`);
+
+      const targetUrl = `/eventos/${created.id}?criado=1`;
+      setCreatedEvent({ id: created.id, name: created.name });
+      router.replace(targetUrl);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro ao criar evento.');
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      setErrorMsg(
+        isTimeout
+          ? 'O servidor demorou mais de 30s para responder. Confira na lista de Eventos se o cadastro foi concluído antes de tentar novamente.'
+          : err instanceof Error
+            ? err.message
+            : 'Erro ao criar evento.'
+      );
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -255,6 +287,22 @@ export default function NewEventWizardPage() {
       {errorMsg && (
         <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
           {errorMsg}
+        </div>
+      )}
+
+      {createdEvent && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-950"
+        >
+          <span>
+            Evento &ldquo;{createdEvent.name}&rdquo; gravado e 7 fichas geradas! Abrindo detalhes...
+          </span>
+          <Link href={`/eventos/${createdEvent.id}?criado=1`}>
+            <Button size="sm" variant="secondary">
+              Abrir evento criado
+            </Button>
+          </Link>
         </div>
       )}
 
@@ -773,6 +821,14 @@ export default function NewEventWizardPage() {
                 Avançar
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Button>
+            ) : createdEvent ? (
+              <Link href={`/eventos/${createdEvent.id}?criado=1`}>
+                <Button type="button" variant="primary" size="lg">
+                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                  Abrir evento criado
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </Link>
             ) : (
               <Button type="submit" variant="primary" size="lg" disabled={isSubmitting}>
                 <Sparkles className="h-5 w-5" aria-hidden="true" />

@@ -68,6 +68,42 @@ function resolveMeatOperationFlag(
   return targetAutoValue;
 }
 
+function resolveProductSheetNote(
+  prevItem: { notes?: string; sourceDishIds: string[] } | undefined,
+  linkedDishes: Dish[],
+  dishMap: Map<string, Dish>,
+  defaultUnlinkedNote?: string
+): string | undefined {
+  const targetAutoNote =
+    linkedDishes.length > 0
+      ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
+      : defaultUnlinkedNote;
+
+  if (!prevItem) {
+    return targetAutoNote;
+  }
+
+  const prevNotes = prevItem.notes?.trim();
+  if (!prevNotes) {
+    return targetAutoNote;
+  }
+
+  if (defaultUnlinkedNote && prevNotes === defaultUnlinkedNote.trim()) {
+    return targetAutoNote;
+  }
+
+  if (prevItem.sourceDishIds.length > 0) {
+    const prevDishNames = prevItem.sourceDishIds
+      .map((id) => dishMap.get(id)?.name)
+      .filter((name): name is string => Boolean(name));
+    if (prevDishNames.length > 0 && prevNotes === `Cardápio: ${prevDishNames.join(', ')}`) {
+      return targetAutoNote;
+    }
+  }
+
+  return prevItem.notes;
+}
+
 function getUnitLabel(settings: AppSettingsCatalog, unitId: string): string {
   return settings.units.find((u) => u.id === unitId)?.code ?? unitId.toUpperCase();
 }
@@ -117,6 +153,7 @@ export function generateOperationalSheets(
     specialNotes: input.notes,
   };
 
+  const dishMap = new Map(catalog.dishes.map((d) => [d.id, d]));
   const selectedDishes = resolveSelectedDishes(input.contractSnapshot, catalog.dishes);
   const prepMap = new Map(catalog.preparations.map((p) => [p.id, p]));
   const productMap = new Map(catalog.products.map((p) => [p.id, p]));
@@ -299,11 +336,7 @@ export function generateOperationalSheets(
       ),
       separated: prevItem?.separated ?? false,
       checked: prevItem?.checked ?? false,
-      notes:
-        prevItem?.notes ??
-        (linkedDishes.length > 0
-          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
-          : prod.notes),
+      notes: resolveProductSheetNote(prevItem, linkedDishes, dishMap, prod.notes),
     });
   }
 
@@ -342,11 +375,7 @@ export function generateOperationalSheets(
       ),
       separated: prevItem?.separated ?? false,
       checked: prevItem?.checked ?? false,
-      notes:
-        prevItem?.notes ??
-        (linkedDishes.length > 0
-          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
-          : prod.notes),
+      notes: resolveProductSheetNote(prevItem, linkedDishes, dishMap, prod.notes),
     });
   }
 
@@ -379,11 +408,7 @@ export function generateOperationalSheets(
       ),
       separated: prevItem?.separated ?? false,
       checked: prevItem?.checked ?? false,
-      notes:
-        prevItem?.notes ??
-        (linkedDishes.length > 0
-          ? `Cardápio: ${linkedDishes.map((d) => d.name).join(', ')}`
-          : undefined),
+      notes: resolveProductSheetNote(prevItem, linkedDishes, dishMap),
     });
   }
 

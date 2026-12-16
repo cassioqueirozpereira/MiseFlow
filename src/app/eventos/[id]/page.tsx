@@ -192,9 +192,15 @@ function EventDetailContent() {
       );
       setToastMessage(`Pacote alterado para ${targetPkg.name} com sucesso!`);
     } catch (err) {
-      setPackageChangeError(
-        err instanceof Error ? err.message : 'Não foi possível trocar o pacote contratado.'
-      );
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        setPackageChangeError(
+          'O servidor demorou para responder ao recalcular as fichas. Recarregue a página para conferir se a troca foi aplicada.'
+        );
+      } else {
+        setPackageChangeError(
+          err instanceof Error ? err.message : 'Não foi possível trocar o pacote contratado.'
+        );
+      }
     } finally {
       setIsChangingPackage(false);
     }

@@ -26,6 +26,7 @@ import type { MigrationMode, MigrationReport, TenantIntegritySummary } from '@/d
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 export const EVENT_CREATE_TIMEOUT_MS = 30_000;
+export const EVENT_UPDATE_TIMEOUT_MS = 30_000;
 const MIGRATION_TIMEOUT_MS = 45_000;
 const RETRY_DELAYS_MS = [150, 450];
 
@@ -154,6 +155,8 @@ export async function updateEventOnServer(
   auditSummary?: string,
   replaceContractPackage = false
 ): Promise<MiseFlowEvent> {
+  const timeoutMs =
+    regenerateSheets || replaceContractPackage ? EVENT_UPDATE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
   const res = await requestJson<{ event: MiseFlowEvent }>(
     `/api/events/${encodeURIComponent(event.id)}`,
     {
@@ -165,7 +168,8 @@ export async function updateEventOnServer(
         expectedVersion: event.version,
         replaceContractPackage,
       }),
-    }
+    },
+    timeoutMs
   );
   return res.event;
 }

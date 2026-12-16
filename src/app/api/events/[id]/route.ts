@@ -12,6 +12,8 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+export const maxDuration = 60;
+
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;

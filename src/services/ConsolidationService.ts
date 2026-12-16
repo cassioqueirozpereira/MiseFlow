@@ -5,10 +5,66 @@ import type {
   ConsolidationCategory,
   DailyConsolidationReport,
   Dish,
+  DishCourseCategory,
   EventConsolidationBreakdown,
   MiseFlowEvent,
   QuantityValue,
+  TablewareSheetItem,
 } from '@/types';
+
+const CLEANING_DRY_PRODUCT_IDS = new Set(['prod_teflon_azul']);
+
+const FOOD_ESPORADICOS_CATEGORY: Record<string, ConsolidationCategory> = {
+  prod_pao_brioche: 'camara_fria',
+  prod_pao_requinte: 'insumos_secos',
+  prod_pao_hamburguer: 'insumos_secos',
+  prod_grissinis: 'insumos_secos',
+  prod_kit_lanche: 'insumos_secos',
+};
+
+const FINGER_ANTEPASTO_COURSES = new Set<DishCourseCategory>([
+  'finger_food',
+  'mesa_antepastos',
+  'lanche_madrugada',
+]);
+
+function hasManualTablewareState(item: TablewareSheetItem): boolean {
+  return (
+    item.checked ||
+    item.quantitySeparated !== null ||
+    item.quantityNeeded.status !== 'pending'
+  );
+}
+
+function resolveActiveEventDishIds(event: MiseFlowEvent): Set<string> {
+  const removed = new Set(event.contractSnapshot.removedDishIds);
+  const active = new Set<string>();
+
+  for (const rule of event.contractSnapshot.categoryRules) {
+    for (const fixedId of rule.fixedDishIds ?? []) {
+      if (!removed.has(fixedId)) active.add(fixedId);
+    }
+  }
+  for (const sel of event.contractSnapshot.selections) {
+    if (!removed.has(sel.selectedDishId)) active.add(sel.selectedDishId);
+  }
+  for (const list of [
+    event.operationalSheets.production,
+    event.operationalSheets.dryGoods,
+    event.operationalSheets.coldChamber,
+    event.operationalSheets.hortifruti,
+  ]) {
+    for (const item of list) {
+      for (const dId of item.sourceDishIds) active.add(dId);
+    }
+  }
+  return active;
+}
+
+function formatFallbackUnitLabel(unitId: string): string {
+  if (unitId === 'galao') return 'GALÃO';
+  return unitId.toUpperCase();
+}
 
 export const CONSOLIDATION_CATEGORY_LABELS: Record<ConsolidationCategory, string> = {
   producao: 'Produção (Cozinha)',
@@ -133,19 +189,34 @@ function extractEntriesForEvent(
   }
 
   // 3. Insumos secos, Acessórios & Esporádicos
+  const drySecoProductIds = new Set<string>();
   for (const item of sheets.dryGoods) {
+    if (item.section === 'insumos_secos') {
+      drySecoProductIds.add(item.productId);
+    }
+    const foodEsporadicoCat = FOOD_ESPORADICOS_CATEGORY[item.productId];
+    const requiresDishOrManual = item.section === 'insumos_secos' || Boolean(foodEsporadicoCat);
+
     if (
-      item.section === 'insumos_secos' &&
+      requiresDishOrManual &&
       item.sourceDishIds.length === 0 &&
       !item.separated &&
       !item.checked &&
       item.quantity.status === 'pending'
     ) {
-      // Ainda assim, manter apenas se vinculado ao cardápio ou já separado/marcado
+      // Itens de despensa/alimentos entram apenas se vinculados ao cardápio ou já separados/marcados
       continue;
     }
-    const cat: ConsolidationCategory =
-      item.section === 'insumos_secos' ? 'insumos_secos' : 'utensilios';
+
+    let cat: ConsolidationCategory = 'utensilios';
+    if (CLEANING_DRY_PRODUCT_IDS.has(item.productId)) {
+      cat = 'materiais_salao';
+    } else if (foodEsporadicoCat) {
+      cat = foodEsporadicoCat;
+    } else if (item.section === 'insumos_secos') {
+      cat = 'insumos_secos';
+    }
+
     entries.push({
       canonicalId: item.productId,
       name: item.name,
@@ -157,6 +228,7 @@ function extractEntriesForEvent(
   }
 
   // 4. Câmara fria & Bebidas
+  const emittedColdBeverageIds = new Set<string>();
   for (const item of sheets.coldChamber) {
     const isDrinkOrIce = item.section === 'bebidas' || item.section === 'gelo';
     if (
@@ -168,6 +240,9 @@ function extractEntriesForEvent(
     ) {
       continue;
     }
+    if (isDrinkOrIce) {
+      emittedColdBeverageIds.add(item.productId);
+    }
     entries.push({
       canonicalId: item.productId,
       name: item.name,
@@ -175,6 +250,21 @@ function extractEntriesForEvent(
       unitId: item.unitId,
       unitLabel: item.unitLabel,
       origin: makeOrigin(item.quantity, item.portionSpec, item.sourceDishIds),
+    });
+  }
+
+  // 4b. Bebidas do salão/bar (alcoólicas e adicionais) quando incluídas e não duplicadas da Câmara Fria
+  for (const drink of sheets.waiterSetup.drinksServed) {
+    if (!drink.included || !drink.productId || emittedColdBeverageIds.has(drink.productId)) {
+      continue;
+    }
+    entries.push({
+      canonicalId: drink.productId,
+      name: drink.name,
+      category: 'bebidas',
+      unitId: drink.quantity.unitId,
+      unitLabel: formatFallbackUnitLabel(drink.quantity.unitId),
+      origin: makeOrigin(drink.quantity, drink.notes),
     });
   }
 
@@ -199,7 +289,59 @@ function extractEntriesForEvent(
   }
 
   // 6. Louças, Utensílios de buffet e Materiais de salão/limpeza
+  const activeDishIds = resolveActiveEventDishIds(event);
+  const activeDishes = Array.from(activeDishIds)
+    .map((id) => dishMap.get(id))
+    .filter((d): d is Dish => Boolean(d));
+
+  const hasFingerOrAntepastoService =
+    sheets.waiterSetup.lateNightSnackSetup.included ||
+    activeDishes.some((d) => FINGER_ANTEPASTO_COURSES.has(d.courseCategory)) ||
+    event.contractSnapshot.categoryRules.some(
+      (r) => r.isIncluded && FINGER_ANTEPASTO_COURSES.has(r.courseCategory)
+    );
+
+  const hasCoffeeService =
+    sheets.waiterSetup.coffeeTableSetup.included ||
+    activeDishes.some((d) => d.courseCategory === 'mesa_cafe');
+
+  const effectiveGlassType =
+    sheets.waiterSetup.tableSetup.glassType !== 'nao_definido'
+      ? sheets.waiterSetup.tableSetup.glassType
+      : event.contractSnapshot.crystalGlassIncluded
+        ? 'cristal'
+        : 'vidro_lirio';
+
   for (const item of sheets.tableware) {
+    const manualOverride = hasManualTablewareState(item);
+
+    // Evitar duplicação de insumos secos que também possuem tag de louças (ex.: prod_acucar)
+    if (drySecoProductIds.has(item.productId)) {
+      continue;
+    }
+
+    if (!manualOverride) {
+      if (item.category === 'finger_food' && !hasFingerOrAntepastoService) {
+        continue;
+      }
+      if (
+        item.category === 'cafe' &&
+        !hasCoffeeService &&
+        !(item.productId === 'prod_cafe_caixa_chas' && sheets.waiterSetup.receptionSetup.icedTeaIncluded)
+      ) {
+        continue;
+      }
+      if (effectiveGlassType === 'cristal' && item.productId.endsWith('_lirio')) {
+        continue;
+      }
+      if (
+        (effectiveGlassType === 'vidro_lirio' || effectiveGlassType === 'vidro_lisa') &&
+        item.productId.endsWith('_cristal')
+      ) {
+        continue;
+      }
+    }
+
     let cat: ConsolidationCategory = 'loucas';
     if (item.category === 'limpeza' || item.category === 'material_salao') {
       cat = 'materiais_salao';

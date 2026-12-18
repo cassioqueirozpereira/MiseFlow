@@ -10,6 +10,7 @@ import type {
   MiseFlowEvent,
   QuantityValue,
   TablewareSheetItem,
+  WaiterDrinkItem,
 } from '@/types';
 
 const CLEANING_DRY_PRODUCT_IDS = new Set(['prod_teflon_azul']);
@@ -20,6 +21,40 @@ const FOOD_ESPORADICOS_CATEGORY: Record<string, ConsolidationCategory> = {
   prod_pao_hamburguer: 'insumos_secos',
   prod_grissinis: 'insumos_secos',
   prod_kit_lanche: 'insumos_secos',
+};
+
+/**
+ * Reclassificação objetiva de itens originados em `tableware` para alinhar
+ * a categoria do consolidado à natureza canônica do catálogo (`products.category`).
+ */
+const TABLEWARE_CONSOLIDATION_CATEGORY_OVERRIDES: Record<string, ConsolidationCategory> = {
+  // 4 consumíveis de café -> insumos_secos
+  prod_cafe_adocante: 'insumos_secos',
+  prod_cafe_po: 'insumos_secos',
+  prod_cafe_petit_four: 'insumos_secos',
+  prod_cafe_caixa_chas: 'insumos_secos',
+  // 14 utensílios/equipamentos de café, bolo e finger food -> utensilios
+  prod_cafe_bule: 'utensilios',
+  prod_cafe_garrafa_termica: 'utensilios',
+  prod_cafe_mexedor: 'utensilios',
+  prod_cafe_passador: 'utensilios',
+  prod_cafe_samovar: 'utensilios',
+  prod_cafe_suporte_petit_four: 'utensilios',
+  prod_louca_espatula_bolo: 'utensilios',
+  prod_ff_garfinho: 'utensilios',
+  prod_ff_colherzinha: 'utensilios',
+  prod_ff_tabuas_mini_hamb: 'utensilios',
+  prod_ff_antepastos_cobre: 'utensilios',
+  prod_ff_antepastos_madeira: 'utensilios',
+  prod_ff_antepastos_prata: 'utensilios',
+  prod_ff_borracha_preta: 'utensilios',
+  // 6 peças de louça e vidro de buffet -> loucas
+  prod_buf_bowl_branco: 'loucas',
+  prod_buf_refrataria: 'loucas',
+  prod_buf_refrataria_funda: 'loucas',
+  prod_buf_saladeira_geral: 'loucas',
+  prod_buf_saladeira_vidro: 'loucas',
+  prod_buf_taca_bico_jaca: 'loucas',
 };
 
 const FINGER_ANTEPASTO_COURSES = new Set<DishCourseCategory>([
@@ -36,18 +71,47 @@ function hasManualTablewareState(item: TablewareSheetItem): boolean {
   );
 }
 
-function resolveActiveEventDishIds(event: MiseFlowEvent): Set<string> {
-  const removed = new Set(event.contractSnapshot.removedDishIds);
-  const active = new Set<string>();
-
-  for (const rule of event.contractSnapshot.categoryRules) {
-    for (const fixedId of rule.fixedDishIds ?? []) {
-      if (!removed.has(fixedId)) active.add(fixedId);
+function buildCatalogLinkedProductIds(
+  dishes: Dish[],
+  events: MiseFlowEvent[]
+): Set<string> {
+  const linked = new Set<string>();
+  for (const dish of dishes) {
+    for (const prodId of dish.directProductIds) {
+      linked.add(prodId);
     }
   }
-  for (const sel of event.contractSnapshot.selections) {
-    if (!removed.has(sel.selectedDishId)) active.add(sel.selectedDishId);
+  for (const evt of events) {
+    for (const item of evt.operationalSheets.dryGoods) {
+      if (item.sourceDishIds.length > 0) {
+        linked.add(item.productId);
+      }
+    }
   }
+  return linked;
+}
+
+function resolveSnapshotDishIds(event: MiseFlowEvent): Set<string> | null {
+  const { categoryRules, selections, removedDishIds } = event.contractSnapshot;
+  if (categoryRules.length === 0 && selections.length === 0) {
+    return null;
+  }
+  const removed = new Set(removedDishIds);
+  const selected = new Set<string>();
+  for (const rule of categoryRules) {
+    for (const fixedId of rule.fixedDishIds ?? []) {
+      if (!removed.has(fixedId)) selected.add(fixedId);
+    }
+  }
+  for (const sel of selections) {
+    if (!removed.has(sel.selectedDishId)) selected.add(sel.selectedDishId);
+  }
+  return selected;
+}
+
+function resolveActiveEventDishIds(event: MiseFlowEvent): Set<string> {
+  const snapshotIds = resolveSnapshotDishIds(event);
+  const active = new Set<string>(snapshotIds ?? []);
   for (const list of [
     event.operationalSheets.production,
     event.operationalSheets.dryGoods,
@@ -64,6 +128,30 @@ function resolveActiveEventDishIds(event: MiseFlowEvent): Set<string> {
 function formatFallbackUnitLabel(unitId: string): string {
   if (unitId === 'galao') return 'GALÃO';
   return unitId.toUpperCase();
+}
+
+/**
+ * Mapeia a inclusão explícita definida na Montagem de Garçons (`waiterSetup.drinksServed`)
+ * por `productId`, tratando o toggle único `SUCO (Laranja / Uva)` para ambos os galões
+ * (`prod_beb_suco_laranja` e `prod_beb_suco_uva`) caso não haja linha dedicada para uva.
+ */
+function buildWaiterDrinkInclusionMap(drinksServed: WaiterDrinkItem[]): Map<string, boolean> {
+  const inclusionMap = new Map<string, boolean>();
+  for (const drink of drinksServed) {
+    if (!drink.productId) continue;
+    inclusionMap.set(drink.productId, drink.included);
+  }
+  if (!inclusionMap.has('prod_beb_suco_uva')) {
+    const combinedJuice = drinksServed.find(
+      (d) =>
+        d.productId === 'prod_beb_suco_laranja' &&
+        (d.id.endsWith('_wdrink_suco') || d.name.toUpperCase().includes('UVA'))
+    );
+    if (combinedJuice) {
+      inclusionMap.set('prod_beb_suco_uva', combinedJuice.included);
+    }
+  }
+  return inclusionMap;
 }
 
 export const CONSOLIDATION_CATEGORY_LABELS: Record<ConsolidationCategory, string> = {
@@ -135,10 +223,12 @@ interface RawBucketEntry {
 
 function extractEntriesForEvent(
   event: MiseFlowEvent,
-  dishMap: Map<string, Dish>
+  dishMap: Map<string, Dish>,
+  catalogLinkedProductIds: Set<string>
 ): RawBucketEntry[] {
   const totalGuests = event.adultsCount + event.childrenCount + event.specialGuestsCount;
   const sheets = event.operationalSheets;
+  const snapshotDishIds = resolveSnapshotDishIds(event);
   const entries: RawBucketEntry[] = [];
 
   const makeOrigin = (
@@ -194,17 +284,25 @@ function extractEntriesForEvent(
     if (item.section === 'insumos_secos') {
       drySecoProductIds.add(item.productId);
     }
+    const effectiveSourceDishIds = snapshotDishIds
+      ? item.sourceDishIds.filter((id) => snapshotDishIds.has(id))
+      : item.sourceDishIds;
     const foodEsporadicoCat = FOOD_ESPORADICOS_CATEGORY[item.productId];
-    const requiresDishOrManual = item.section === 'insumos_secos' || Boolean(foodEsporadicoCat);
+    const isLinkedProduct =
+      catalogLinkedProductIds.has(item.productId) || effectiveSourceDishIds.length > 0;
+    const requiresDishOrManual =
+      item.section === 'insumos_secos' ||
+      Boolean(foodEsporadicoCat) ||
+      isLinkedProduct;
 
     if (
       requiresDishOrManual &&
-      item.sourceDishIds.length === 0 &&
+      effectiveSourceDishIds.length === 0 &&
       !item.separated &&
       !item.checked &&
       item.quantity.status === 'pending'
     ) {
-      // Itens de despensa/alimentos entram apenas se vinculados ao cardápio ou já separados/marcados
+      // Produtos vinculados a pratos (ou itens de despensa/alimentos) entram apenas quando o prato está selecionado no evento, salvo marcação manual ou regra fixa
       continue;
     }
 
@@ -223,14 +321,17 @@ function extractEntriesForEvent(
       category: cat,
       unitId: item.unitId,
       unitLabel: item.unitLabel,
-      origin: makeOrigin(item.quantity, item.selectedVariant, item.sourceDishIds),
+      origin: makeOrigin(item.quantity, item.selectedVariant, effectiveSourceDishIds),
     });
   }
 
   // 4. Câmara fria & Bebidas
+  const waiterDrinkInclusion = buildWaiterDrinkInclusionMap(sheets.waiterSetup.drinksServed);
   const emittedColdBeverageIds = new Set<string>();
   for (const item of sheets.coldChamber) {
-    const isDrinkOrIce = item.section === 'bebidas' || item.section === 'gelo';
+    const isDrink = item.section === 'bebidas';
+    const isIce = item.section === 'gelo';
+    const isDrinkOrIce = isDrink || isIce;
     if (
       !isDrinkOrIce &&
       item.sourceDishIds.length === 0 &&
@@ -238,6 +339,10 @@ function extractEntriesForEvent(
       !item.checked &&
       item.quantity.status === 'pending'
     ) {
+      continue;
+    }
+    if (isDrink && waiterDrinkInclusion.get(item.productId) === false) {
+      // Bebida explicitamente desmarcada na Montagem de Garçons não deve entrar via Câmara Fria
       continue;
     }
     if (isDrinkOrIce) {
@@ -258,6 +363,7 @@ function extractEntriesForEvent(
     if (!drink.included || !drink.productId || emittedColdBeverageIds.has(drink.productId)) {
       continue;
     }
+    emittedColdBeverageIds.add(drink.productId);
     entries.push({
       canonicalId: drink.productId,
       name: drink.name,
@@ -342,11 +448,13 @@ function extractEntriesForEvent(
       }
     }
 
-    let cat: ConsolidationCategory = 'loucas';
-    if (item.category === 'limpeza' || item.category === 'material_salao') {
-      cat = 'materiais_salao';
-    } else if (item.category === 'buffet' || item.category === 'outros') {
-      cat = 'utensilios';
+    let cat: ConsolidationCategory = TABLEWARE_CONSOLIDATION_CATEGORY_OVERRIDES[item.productId] ?? 'loucas';
+    if (!TABLEWARE_CONSOLIDATION_CATEGORY_OVERRIDES[item.productId]) {
+      if (item.category === 'limpeza' || item.category === 'material_salao') {
+        cat = 'materiais_salao';
+      } else if (item.category === 'buffet' || item.category === 'outros') {
+        cat = 'utensilios';
+      }
     }
     entries.push({
       canonicalId: item.productId,
@@ -415,9 +523,10 @@ export function buildDailyConsolidation(
 
   const allEntries: RawBucketEntry[] = [];
   const byEvent: EventConsolidationBreakdown[] = [];
+  const catalogLinkedProductIds = buildCatalogLinkedProductIds(dishes, dayEvents);
 
   for (const evt of dayEvents) {
-    const evtEntries = extractEntriesForEvent(evt, dishMap);
+    const evtEntries = extractEntriesForEvent(evt, dishMap, catalogLinkedProductIds);
     allEntries.push(...evtEntries);
     byEvent.push({
       eventId: evt.id,

@@ -562,6 +562,7 @@ export const eventWaiterDrinks = pgTable(
     productId: text('product_id').references(() => products.id, { onDelete: 'set null' }),
     name: text('name').notNull(),
     included: boolean('included').notNull().default(false),
+    isManualOverride: boolean('is_manual_override').notNull().default(false),
     quantityStatus: quantityStatusEnum('quantity_status').notNull().default('pending'),
     quantityAmount: doublePrecision('quantity_amount'),
     quantityUnitId: text('quantity_unit_id')

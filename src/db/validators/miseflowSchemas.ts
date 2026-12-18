@@ -467,11 +467,14 @@ export const TablewareSheetItemSchema = z.object({
   isStandardItem: z.boolean().optional(),
 });
 
+export const WaiterFieldOriginSchema = z.enum(['auto', 'manual']);
+
 export const WaiterDrinkItemSchema = z.object({
   id: z.string().min(1),
   productId: z.string().optional(),
   name: z.string().min(1),
   included: z.boolean(),
+  isManualOverride: z.boolean().optional(),
   quantity: QuantityValueSchema,
   hasOperator: z.boolean().optional(),
   sparklingMode: z.enum(['so_brinde', 'brinde_e_festa']).optional(),
@@ -501,6 +504,14 @@ export const WaiterSetupSheetSchema = z.object({
     totalTableSeats: z.number().int().nullable(),
     brideGroomSeats: z.number().int().nullable(),
     guestSeats: z.number().int().nullable(),
+    fieldSources: z
+      .object({
+        totalTableSeats: WaiterFieldOriginSchema.optional(),
+        guestSeats: WaiterFieldOriginSchema.optional(),
+        hasWineGlass: WaiterFieldOriginSchema.optional(),
+        hasSparklingGlass: WaiterFieldOriginSchema.optional(),
+      })
+      .optional(),
   }),
   receptionSetup: z.object({
     flavoredWaterIncluded: z.boolean(),
@@ -511,6 +522,14 @@ export const WaiterSetupSheetSchema = z.object({
     hasBicoDeJacaGlass: z.boolean(),
     icedTeaIncluded: z.boolean(),
     specialNotes: z.string().optional(),
+    fieldSources: z
+      .object({
+        flavoredWaterIncluded: WaiterFieldOriginSchema.optional(),
+        hasBeverageDispenser: WaiterFieldOriginSchema.optional(),
+        hasUniversalGlass: WaiterFieldOriginSchema.optional(),
+        hasBicoDeJacaGlass: WaiterFieldOriginSchema.optional(),
+      })
+      .optional(),
   }),
   coffeeTableSetup: z.object({
     included: z.boolean(),
@@ -520,6 +539,15 @@ export const WaiterSetupSheetSchema = z.object({
     hasPetitFour: z.boolean(),
     setupBeforeEvent: z.boolean().nullable(),
     serveAfterMeal: z.boolean(),
+    fieldSources: z
+      .object({
+        included: WaiterFieldOriginSchema.optional(),
+        hasSamovar: WaiterFieldOriginSchema.optional(),
+        hasCups: WaiterFieldOriginSchema.optional(),
+        hasSweetenerAndSugar: WaiterFieldOriginSchema.optional(),
+        hasPetitFour: WaiterFieldOriginSchema.optional(),
+      })
+      .optional(),
   }),
   cakeAndDessertsSetup: z.object({
     cakePlateType: z.enum(['louca', 'plastico', 'nao_definido']),
@@ -556,6 +584,11 @@ export const WaiterSetupSheetSchema = z.object({
     receptionBeforeCeremony: z.string().optional(),
     receptionAfterCeremony: z.string().optional(),
     attentionNotes: z.string().optional(),
+    fieldSources: z
+      .object({
+        setupBar: WaiterFieldOriginSchema.optional(),
+      })
+      .optional(),
   }),
 });
 

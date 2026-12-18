@@ -19,8 +19,13 @@ import type {
   ProductionSheetItem,
   TablewareCategory,
   TablewareSheetItem,
+  WaiterCoffeeTrackedField,
+  WaiterDanceFloorTrackedField,
   WaiterDrinkItem,
+  WaiterFieldOrigin,
+  WaiterReceptionTrackedField,
   WaiterSetupSheet,
+  WaiterTableTrackedField,
 } from '@/types';
 
 export interface SheetGenerationInput {
@@ -106,6 +111,41 @@ function resolveProductSheetNote(
 
 function getUnitLabel(settings: AppSettingsCatalog, unitId: string): string {
   return settings.units.find((u) => u.id === unitId)?.code ?? unitId.toUpperCase();
+}
+
+const ALCOHOLIC_WAITER_DRINK_PRODUCT_IDS = new Set([
+  'prod_beb_cerveja',
+  'prod_beb_vodka',
+  'prod_beb_whisky',
+  'prod_beb_energetico',
+  'prod_beb_espumante',
+  'prod_beb_vinho',
+]);
+
+function resolveWaiterTrackedField<T>(
+  prevValue: T,
+  origin: WaiterFieldOrigin | undefined,
+  targetAutoValue: T
+): { value: T; origin: WaiterFieldOrigin | undefined } {
+  // Regra A: campos ausentes em eventos antigos ou marcados como 'manual' nunca são sobrescritos.
+  if (origin === 'auto') {
+    return { value: targetAutoValue, origin: 'auto' };
+  }
+  return { value: prevValue, origin };
+}
+
+function buildWaiterFieldSources<K extends string>(
+  entries: Array<[K, WaiterFieldOrigin | undefined]>
+): Partial<Record<K, WaiterFieldOrigin>> | undefined {
+  const result: Partial<Record<K, WaiterFieldOrigin>> = {};
+  let hasAny = false;
+  for (const [key, origin] of entries) {
+    if (origin !== undefined) {
+      result[key] = origin;
+      hasAny = true;
+    }
+  }
+  return hasAny ? result : undefined;
 }
 
 function resolveSelectedDishes(snapshot: EventContractSnapshot, allDishes: Dish[]): Dish[] {
@@ -450,25 +490,27 @@ export function generateOperationalSheets(
   const isEvangelical = input.variables.publicProfileId === 'perfil_evangelico';
   const hasFlavoredWater = selectedDishes.some((d) => d.id === 'dish_agua_saborizada');
   const hasIcedTea = selectedDishes.some((d) => d.id === 'dish_cha_gelado');
-  const hasCoffeeTable = selectedDishes.some((d) => d.courseCategory === 'mesa_cafe');
+  const hasCoffeeTable = selectedDishes.some(
+    (d) => d.id === 'dish_mesa_cafe_petit_four' || d.courseCategory === 'mesa_cafe'
+  );
   const lateNightDish = selectedDishes.find((d) => d.courseCategory === 'lanche_madrugada');
   const dessertDish = selectedDishes.find((d) => d.courseCategory === 'sobremesa');
   const totalGuests = input.adultsCount + input.childrenCount + input.specialGuestsCount;
 
   const defaultDrinks: WaiterDrinkItem[] = [
-    { id: `${input.eventId}_wdrink_cerveja`, productId: 'prod_beb_cerveja', name: 'CERVEJA', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_cerveja', 'unid', calcContext), hasOperator: false },
-    { id: `${input.eventId}_wdrink_chopp`, productId: 'prod_beb_chopp', name: 'CHOPP', included: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_chopp', 'l', calcContext) },
-    { id: `${input.eventId}_wdrink_coca_normal`, productId: 'prod_beb_coca_normal', name: 'COCA NORMAL', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_normal', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_coca_zero`, productId: 'prod_beb_coca_zero', name: 'COCA ZERO', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_zero', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_guarana`, productId: 'prod_beb_guarana', name: 'GUARANÁ NORMAL', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_guarana', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_agua_com_gas`, productId: 'prod_beb_agua_com_gas', name: 'ÁGUA COM GÁS', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_com_gas', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_agua_sem_gas`, productId: 'prod_beb_agua_sem_gas', name: 'ÁGUA SEM GÁS', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_sem_gas', 'galao', calcContext) },
-    { id: `${input.eventId}_wdrink_vodka`, productId: 'prod_beb_vodka', name: 'VODKA', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vodka', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_whisky`, productId: 'prod_beb_whisky', name: 'WHISKY', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_whisky', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_energetico`, productId: 'prod_beb_energetico', name: 'ENERGÉTICO', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_energetico', 'unid', calcContext) },
-    { id: `${input.eventId}_wdrink_suco`, productId: 'prod_beb_suco_laranja', name: 'SUCO (Laranja / Uva)', included: true, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_suco_laranja', 'galao', calcContext) },
-    { id: `${input.eventId}_wdrink_espumante`, productId: 'prod_beb_espumante', name: 'ESPUMANTE', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_espumante', 'unid', calcContext), sparklingMode: 'so_brinde' },
-    { id: `${input.eventId}_wdrink_vinho`, productId: 'prod_beb_vinho', name: 'VINHO', included: !isEvangelical, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vinho', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_cerveja`, productId: 'prod_beb_cerveja', name: 'CERVEJA', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_cerveja', 'unid', calcContext), hasOperator: false },
+    { id: `${input.eventId}_wdrink_chopp`, productId: 'prod_beb_chopp', name: 'CHOPP', included: false, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_chopp', 'l', calcContext) },
+    { id: `${input.eventId}_wdrink_coca_normal`, productId: 'prod_beb_coca_normal', name: 'COCA NORMAL', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_normal', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_coca_zero`, productId: 'prod_beb_coca_zero', name: 'COCA ZERO', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_coca_zero', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_guarana`, productId: 'prod_beb_guarana', name: 'GUARANÁ NORMAL', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_guarana', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_agua_com_gas`, productId: 'prod_beb_agua_com_gas', name: 'ÁGUA COM GÁS', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_com_gas', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_agua_sem_gas`, productId: 'prod_beb_agua_sem_gas', name: 'ÁGUA SEM GÁS', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_agua_sem_gas', 'galao', calcContext) },
+    { id: `${input.eventId}_wdrink_vodka`, productId: 'prod_beb_vodka', name: 'VODKA', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vodka', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_whisky`, productId: 'prod_beb_whisky', name: 'WHISKY', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_whisky', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_energetico`, productId: 'prod_beb_energetico', name: 'ENERGÉTICO', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_energetico', 'unid', calcContext) },
+    { id: `${input.eventId}_wdrink_suco`, productId: 'prod_beb_suco_laranja', name: 'SUCO (Laranja / Uva)', included: true, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_suco_laranja', 'galao', calcContext) },
+    { id: `${input.eventId}_wdrink_espumante`, productId: 'prod_beb_espumante', name: 'ESPUMANTE', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_espumante', 'unid', calcContext), sparklingMode: 'so_brinde' },
+    { id: `${input.eventId}_wdrink_vinho`, productId: 'prod_beb_vinho', name: 'VINHO', included: !isEvangelical, isManualOverride: false, quantity: calculationEngine.resolveQuantity('drink', 'prod_beb_vinho', 'unid', calcContext) },
   ];
 
   const prevWaiter = prev?.waiterSetup;
@@ -490,45 +532,170 @@ export function generateOperationalSheets(
   })();
 
   const waiterSetup: WaiterSetupSheet = prevWaiter
-    ? {
-        ...prevWaiter,
-        tableSetup: {
-          ...prevWaiter.tableSetup,
-          glassType: resolvedGlassType,
-        },
-        receptionSetup: {
-          ...prevWaiter.receptionSetup,
-          flavoredWaterIncluded: hasFlavoredWater,
-          icedTeaIncluded: hasIcedTea,
-        },
-        coffeeTableSetup:
-          input.packageChanged && hasCoffeeTable && !prevWaiter.coffeeTableSetup.included
-            ? {
-                ...prevWaiter.coffeeTableSetup,
-                included: true,
-                hasSamovar: true,
-                hasCups: true,
-                hasSweetenerAndSugar: true,
-                hasPetitFour: true,
-              }
-            : {
-                ...prevWaiter.coffeeTableSetup,
-                included: hasCoffeeTable,
-              },
-        lateNightSnackSetup: {
-          ...prevWaiter.lateNightSnackSetup,
-          included: Boolean(lateNightDish),
-          selectedOptionName: lateNightDish?.name,
-        },
-        cakeAndDessertsSetup: {
-          ...prevWaiter.cakeAndDessertsSetup,
-          platedDessertFromKitchen:
-            dessertDish?.name ??
-            (input.packageChanged
-              ? undefined
-              : prevWaiter.cakeAndDessertsSetup.platedDessertFromKitchen),
-        },
-      }
+    ? (() => {
+        const prevTableSources = prevWaiter.tableSetup.fieldSources;
+        const resolvedTotalSeats = resolveWaiterTrackedField(
+          prevWaiter.tableSetup.totalTableSeats,
+          prevTableSources?.totalTableSeats,
+          totalGuests
+        );
+        const resolvedGuestSeats = resolveWaiterTrackedField(
+          prevWaiter.tableSetup.guestSeats,
+          prevTableSources?.guestSeats,
+          totalGuests
+        );
+        const resolvedHasWineGlass = resolveWaiterTrackedField(
+          prevWaiter.tableSetup.hasWineGlass,
+          prevTableSources?.hasWineGlass,
+          !isEvangelical
+        );
+        const resolvedHasSparklingGlass = resolveWaiterTrackedField(
+          prevWaiter.tableSetup.hasSparklingGlass,
+          prevTableSources?.hasSparklingGlass,
+          !isEvangelical
+        );
+        const nextTableFieldSources = buildWaiterFieldSources<WaiterTableTrackedField>([
+          ['totalTableSeats', resolvedTotalSeats.origin],
+          ['guestSeats', resolvedGuestSeats.origin],
+          ['hasWineGlass', resolvedHasWineGlass.origin],
+          ['hasSparklingGlass', resolvedHasSparklingGlass.origin],
+        ]);
+
+        const prevRecSources = prevWaiter.receptionSetup.fieldSources;
+        const resolvedFlavoredWaterIncluded = resolveWaiterTrackedField(
+          prevWaiter.receptionSetup.flavoredWaterIncluded,
+          prevRecSources?.flavoredWaterIncluded,
+          hasFlavoredWater
+        );
+        const resolvedBeverageDispenser = resolveWaiterTrackedField(
+          prevWaiter.receptionSetup.hasBeverageDispenser,
+          prevRecSources?.hasBeverageDispenser,
+          hasFlavoredWater
+        );
+        const resolvedRecUniversalGlass = resolveWaiterTrackedField(
+          prevWaiter.receptionSetup.hasUniversalGlass,
+          prevRecSources?.hasUniversalGlass,
+          hasFlavoredWater
+        );
+        const resolvedRecBicoDeJaca = resolveWaiterTrackedField(
+          prevWaiter.receptionSetup.hasBicoDeJacaGlass,
+          prevRecSources?.hasBicoDeJacaGlass,
+          hasFlavoredWater
+        );
+        const nextReceptionFieldSources = buildWaiterFieldSources<WaiterReceptionTrackedField>([
+          ['flavoredWaterIncluded', resolvedFlavoredWaterIncluded.origin],
+          ['hasBeverageDispenser', resolvedBeverageDispenser.origin],
+          ['hasUniversalGlass', resolvedRecUniversalGlass.origin],
+          ['hasBicoDeJacaGlass', resolvedRecBicoDeJaca.origin],
+        ]);
+
+        const prevCoffeeSources = prevWaiter.coffeeTableSetup.fieldSources;
+        const resolvedCoffeeIncluded = resolveWaiterTrackedField(
+          prevWaiter.coffeeTableSetup.included,
+          prevCoffeeSources?.included,
+          hasCoffeeTable
+        );
+        const resolvedHasSamovar = resolveWaiterTrackedField(
+          prevWaiter.coffeeTableSetup.hasSamovar,
+          prevCoffeeSources?.hasSamovar,
+          hasCoffeeTable
+        );
+        const resolvedHasCups = resolveWaiterTrackedField(
+          prevWaiter.coffeeTableSetup.hasCups,
+          prevCoffeeSources?.hasCups,
+          hasCoffeeTable
+        );
+        const resolvedHasSweetener = resolveWaiterTrackedField(
+          prevWaiter.coffeeTableSetup.hasSweetenerAndSugar,
+          prevCoffeeSources?.hasSweetenerAndSugar,
+          hasCoffeeTable
+        );
+        const resolvedHasPetitFour = resolveWaiterTrackedField(
+          prevWaiter.coffeeTableSetup.hasPetitFour,
+          prevCoffeeSources?.hasPetitFour,
+          hasCoffeeTable
+        );
+        const nextCoffeeFieldSources = buildWaiterFieldSources<WaiterCoffeeTrackedField>([
+          ['included', resolvedCoffeeIncluded.origin],
+          ['hasSamovar', resolvedHasSamovar.origin],
+          ['hasCups', resolvedHasCups.origin],
+          ['hasSweetenerAndSugar', resolvedHasSweetener.origin],
+          ['hasPetitFour', resolvedHasPetitFour.origin],
+        ]);
+
+        const resolvedSetupBar = resolveWaiterTrackedField(
+          prevWaiter.danceFloorBar.setupBar,
+          prevWaiter.danceFloorBar.fieldSources?.setupBar,
+          !isEvangelical
+        );
+        const nextDanceFloorFieldSources = buildWaiterFieldSources<WaiterDanceFloorTrackedField>([
+          ['setupBar', resolvedSetupBar.origin],
+        ]);
+
+        const nextDrinksServed = prevWaiter.drinksServed.map((drink) => {
+          if (
+            drink.isManualOverride === false &&
+            drink.productId &&
+            ALCOHOLIC_WAITER_DRINK_PRODUCT_IDS.has(drink.productId)
+          ) {
+            return {
+              ...drink,
+              included: !isEvangelical,
+            };
+          }
+          return drink;
+        });
+
+        return {
+          ...prevWaiter,
+          tableSetup: {
+            ...prevWaiter.tableSetup,
+            glassType: resolvedGlassType,
+            totalTableSeats: resolvedTotalSeats.value,
+            guestSeats: resolvedGuestSeats.value,
+            hasWineGlass: resolvedHasWineGlass.value,
+            hasSparklingGlass: resolvedHasSparklingGlass.value,
+            ...(nextTableFieldSources ? { fieldSources: nextTableFieldSources } : {}),
+          },
+          receptionSetup: {
+            ...prevWaiter.receptionSetup,
+            flavoredWaterIncluded: resolvedFlavoredWaterIncluded.value,
+            hasBeverageDispenser: resolvedBeverageDispenser.value,
+            hasUniversalGlass: resolvedRecUniversalGlass.value,
+            hasBicoDeJacaGlass: resolvedRecBicoDeJaca.value,
+            icedTeaIncluded: hasIcedTea,
+            ...(nextReceptionFieldSources ? { fieldSources: nextReceptionFieldSources } : {}),
+          },
+          coffeeTableSetup: {
+            ...prevWaiter.coffeeTableSetup,
+            included: resolvedCoffeeIncluded.value,
+            hasSamovar: resolvedHasSamovar.value,
+            hasCups: resolvedHasCups.value,
+            hasSweetenerAndSugar: resolvedHasSweetener.value,
+            hasPetitFour: resolvedHasPetitFour.value,
+            ...(nextCoffeeFieldSources ? { fieldSources: nextCoffeeFieldSources } : {}),
+          },
+          lateNightSnackSetup: {
+            ...prevWaiter.lateNightSnackSetup,
+            included: Boolean(lateNightDish),
+            selectedOptionName: lateNightDish?.name,
+          },
+          cakeAndDessertsSetup: {
+            ...prevWaiter.cakeAndDessertsSetup,
+            platedDessertFromKitchen:
+              dessertDish?.name ??
+              (input.packageChanged
+                ? undefined
+                : prevWaiter.cakeAndDessertsSetup.platedDessertFromKitchen),
+          },
+          drinksServed: nextDrinksServed,
+          danceFloorBar: {
+            ...prevWaiter.danceFloorBar,
+            setupBar: resolvedSetupBar.value,
+            ...(nextDanceFloorFieldSources ? { fieldSources: nextDanceFloorFieldSources } : {}),
+          },
+        };
+      })()
     : {
         waitersAssigned: '',
         stewardsAssigned: '',
@@ -549,6 +716,12 @@ export function generateOperationalSheets(
           totalTableSeats: totalGuests,
           brideGroomSeats: null,
           guestSeats: totalGuests,
+          fieldSources: {
+            totalTableSeats: 'auto',
+            guestSeats: 'auto',
+            hasWineGlass: 'auto',
+            hasSparklingGlass: 'auto',
+          },
         },
         receptionSetup: {
           flavoredWaterIncluded: hasFlavoredWater,
@@ -562,6 +735,12 @@ export function generateOperationalSheets(
           hasUniversalGlass: hasFlavoredWater,
           hasBicoDeJacaGlass: hasFlavoredWater,
           icedTeaIncluded: hasIcedTea,
+          fieldSources: {
+            flavoredWaterIncluded: 'auto',
+            hasBeverageDispenser: 'auto',
+            hasUniversalGlass: 'auto',
+            hasBicoDeJacaGlass: 'auto',
+          },
         },
         coffeeTableSetup: {
           included: hasCoffeeTable,
@@ -571,6 +750,13 @@ export function generateOperationalSheets(
           hasPetitFour: hasCoffeeTable,
           setupBeforeEvent: null,
           serveAfterMeal: true,
+          fieldSources: {
+            included: 'auto',
+            hasSamovar: 'auto',
+            hasCups: 'auto',
+            hasSweetenerAndSugar: 'auto',
+            hasPetitFour: 'auto',
+          },
         },
         cakeAndDessertsSetup: {
           cakePlateType: 'louca',
@@ -606,6 +792,9 @@ export function generateOperationalSheets(
           hasBartender: null,
           ruleReminder:
             'Garçons sempre que tiver bebida alcoólica montar o bar na pista (exceto se noivos não quiserem ou local não permitir). Continuar rodando com bebidas nas mesas.',
+          fieldSources: {
+            setupBar: 'auto',
+          },
         },
       };
 

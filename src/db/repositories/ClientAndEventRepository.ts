@@ -559,6 +559,7 @@ export async function hydrateEventsByRows(
             productId: dr.productId ?? undefined,
             name: dr.name,
             included: dr.included,
+            isManualOverride: dr.isManualOverride,
             quantity: {
               status: dr.quantityStatus,
               amount: dr.quantityAmount ?? null,
@@ -886,6 +887,7 @@ async function syncWaiterSetupInTx(
         productId: d.productId ?? null,
         name: d.name,
         included: d.included,
+        isManualOverride: d.isManualOverride ?? true,
         quantityStatus: d.quantity.status,
         quantityAmount: d.quantity.amount,
         quantityUnitId: d.quantity.unitId,

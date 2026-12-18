@@ -255,15 +255,25 @@ function WaiterSetupContent() {
               <input
                 type="checkbox"
                 checked={ws.tableSetup[chk.key]}
-                onChange={() =>
+                onChange={() => {
+                  const isTrackedGlass =
+                    chk.key === 'hasWineGlass' || chk.key === 'hasSparklingGlass';
                   updateWs({
                     ...ws,
                     tableSetup: {
                       ...ws.tableSetup,
                       [chk.key]: !ws.tableSetup[chk.key],
+                      ...(isTrackedGlass
+                        ? {
+                            fieldSources: {
+                              ...ws.tableSetup.fieldSources,
+                              [chk.key]: 'manual',
+                            },
+                          }
+                        : {}),
                     },
-                  })
-                }
+                  });
+                }}
                 className="h-4 w-4 accent-amber-600"
               />
               {chk.label}
@@ -386,6 +396,10 @@ function WaiterSetupContent() {
                   tableSetup: {
                     ...ws.tableSetup,
                     totalTableSeats: e.target.value === '' ? null : Number(e.target.value),
+                    fieldSources: {
+                      ...ws.tableSetup.fieldSources,
+                      totalTableSeats: 'manual',
+                    },
                   },
                 })
               }
@@ -428,6 +442,10 @@ function WaiterSetupContent() {
                   tableSetup: {
                     ...ws.tableSetup,
                     guestSeats: e.target.value === '' ? null : Number(e.target.value),
+                    fieldSources: {
+                      ...ws.tableSetup.fieldSources,
+                      guestSeats: 'manual',
+                    },
                   },
                 })
               }
@@ -461,15 +479,24 @@ function WaiterSetupContent() {
                 <input
                   type="checkbox"
                   checked={ws.receptionSetup[chk.key]}
-                  onChange={() =>
+                  onChange={() => {
+                    const isTrackedRec = chk.key !== 'icedTeaIncluded';
                     updateWs({
                       ...ws,
                       receptionSetup: {
                         ...ws.receptionSetup,
                         [chk.key]: !ws.receptionSetup[chk.key],
+                        ...(isTrackedRec
+                          ? {
+                              fieldSources: {
+                                ...ws.receptionSetup.fieldSources,
+                                [chk.key]: 'manual',
+                              },
+                            }
+                          : {}),
                       },
-                    })
-                  }
+                    });
+                  }}
                   className="h-4 w-4 accent-amber-600"
                 />
                 {chk.label}
@@ -535,15 +562,24 @@ function WaiterSetupContent() {
                 <input
                   type="checkbox"
                   checked={ws.coffeeTableSetup[chk.key]}
-                  onChange={() =>
+                  onChange={() => {
+                    const isTrackedCoffee = chk.key !== 'serveAfterMeal';
                     updateWs({
                       ...ws,
                       coffeeTableSetup: {
                         ...ws.coffeeTableSetup,
                         [chk.key]: !ws.coffeeTableSetup[chk.key],
+                        ...(isTrackedCoffee
+                          ? {
+                              fieldSources: {
+                                ...ws.coffeeTableSetup.fieldSources,
+                                [chk.key]: 'manual',
+                              },
+                            }
+                          : {}),
                       },
-                    })
-                  }
+                    });
+                  }}
                   className="h-4 w-4 accent-amber-600"
                 />
                 {chk.label}
@@ -915,7 +951,9 @@ function WaiterSetupContent() {
                         updateWs({
                           ...ws,
                           drinksServed: ws.drinksServed.map((d) =>
-                            d.id === drink.id ? { ...d, included: !d.included } : d
+                            d.id === drink.id
+                              ? { ...d, included: !d.included, isManualOverride: true }
+                              : d
                           ),
                         })
                       }
@@ -1045,6 +1083,10 @@ function WaiterSetupContent() {
                   danceFloorBar: {
                     ...ws.danceFloorBar,
                     setupBar: !ws.danceFloorBar.setupBar,
+                    fieldSources: {
+                      ...ws.danceFloorBar.fieldSources,
+                      setupBar: 'manual',
+                    },
                   },
                 })
               }

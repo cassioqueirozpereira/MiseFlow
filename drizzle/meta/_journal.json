@@ -15,6 +15,13 @@
       "when": 1796999757100,
       "tag": "0001_0002_auth_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797567461945,
+      "tag": "0002_0003_waiter_drinks_manual_override",
+      "breakpoints": true
     }
   ]
 }

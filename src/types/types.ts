@@ -463,11 +463,35 @@ export interface TablewareSheetItem {
   isStandardItem?: boolean;
 }
 
+export type WaiterFieldOrigin = 'auto' | 'manual';
+
+export type WaiterTableTrackedField =
+  | 'totalTableSeats'
+  | 'guestSeats'
+  | 'hasWineGlass'
+  | 'hasSparklingGlass';
+
+export type WaiterReceptionTrackedField =
+  | 'flavoredWaterIncluded'
+  | 'hasBeverageDispenser'
+  | 'hasUniversalGlass'
+  | 'hasBicoDeJacaGlass';
+
+export type WaiterCoffeeTrackedField =
+  | 'included'
+  | 'hasSamovar'
+  | 'hasCups'
+  | 'hasSweetenerAndSugar'
+  | 'hasPetitFour';
+
+export type WaiterDanceFloorTrackedField = 'setupBar';
+
 export interface WaiterDrinkItem {
   id: string;
   productId?: string;
   name: string;
   included: boolean;
+  isManualOverride?: boolean;
   quantity: QuantityValue;
   hasOperator?: boolean;
   sparklingMode?: 'so_brinde' | 'brinde_e_festa';
@@ -498,6 +522,7 @@ export interface WaiterSetupSheet {
     totalTableSeats: number | null;
     brideGroomSeats: number | null;
     guestSeats: number | null;
+    fieldSources?: Partial<Record<WaiterTableTrackedField, WaiterFieldOrigin>>;
   };
   /** Recepção dos convidados */
   receptionSetup: {
@@ -509,6 +534,7 @@ export interface WaiterSetupSheet {
     hasBicoDeJacaGlass: boolean;
     icedTeaIncluded: boolean;
     specialNotes?: string;
+    fieldSources?: Partial<Record<WaiterReceptionTrackedField, WaiterFieldOrigin>>;
   };
   /** Mesa de café */
   coffeeTableSetup: {
@@ -519,6 +545,7 @@ export interface WaiterSetupSheet {
     hasPetitFour: boolean;
     setupBeforeEvent: boolean | null;
     serveAfterMeal: boolean;
+    fieldSources?: Partial<Record<WaiterCoffeeTrackedField, WaiterFieldOrigin>>;
   };
   /** Bolo e sobremesas */
   cakeAndDessertsSetup: {
@@ -561,6 +588,7 @@ export interface WaiterSetupSheet {
     receptionBeforeCeremony?: string;
     receptionAfterCeremony?: string;
     attentionNotes?: string;
+    fieldSources?: Partial<Record<WaiterDanceFloorTrackedField, WaiterFieldOrigin>>;
   };
 }
 

@@ -66,7 +66,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-2xl border border-slate-200 bg-white shadow-xs',
+        'min-w-0 max-w-full rounded-2xl border border-slate-200 bg-white shadow-xs',
         className
       )}
       {...props}
@@ -101,7 +101,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap',
+        'inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold truncate',
         TONE_CLASSES[tone],
         className
       )}
@@ -155,7 +155,7 @@ export function PendingQuantityBadge({
 // ----------------------------------------------------------------------------
 
 export const fieldInputClass =
-  'w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-950 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-600';
+  'w-full min-w-0 max-w-full box-border min-h-12 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-950 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-600';
 
 export function FieldGroup({
   label,

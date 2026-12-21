@@ -48,7 +48,7 @@ export function EventPickerBar({
   return (
     <Card className="no-print p-4 sm:p-5 space-y-3">
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex-1 max-w-md">
+        <div className="w-full min-w-0 flex-1 sm:max-w-md">
           <label htmlFor="sheet-event-picker" className="block text-xs font-semibold text-slate-700 mb-1">
             Evento selecionado
           </label>

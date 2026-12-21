@@ -1,7 +1,7 @@
 'use client';
 
-import React, { Suspense } from 'react';
-import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
@@ -14,20 +14,80 @@ function FinalConferenceContent() {
   const { updateEvent } = useMiseFlow();
   const { event, selectedEventId, setSelectedEventId } = useSelectedEvent();
 
-  if (!event) {
+  const [draftState, setDraftState] = useState<{
+    baseKey: string;
+    conference: FinalConferenceSheet;
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const confBaseKey = event ? `${event.id}:${event.version ?? 0}:${event.updatedAt}` : '';
+  const activeDraft =
+    draftState && draftState.baseKey === confBaseKey ? draftState : null;
+
+  const fc = useMemo(
+    () => activeDraft?.conference ?? event?.operationalSheets.finalConference,
+    [activeDraft, event?.operationalSheets.finalConference]
+  );
+
+  const hasChanges = useMemo(() => {
+    if (!event || !activeDraft) return false;
+    return (
+      JSON.stringify(activeDraft.conference) !==
+      JSON.stringify(event.operationalSheets.finalConference)
+    );
+  }, [activeDraft, event]);
+
+  if (!event || !fc) {
     return <p className="text-sm text-slate-500">Nenhum evento selecionado.</p>;
   }
 
-  const fc = event.operationalSheets.finalConference;
+  const updateFc = (nextFc: FinalConferenceSheet) => {
+    setDraftState({ baseKey: confBaseKey, conference: nextFc });
+    setSaveError(null);
+  };
 
-  const updateFc = async (nextFc: FinalConferenceSheet) => {
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        finalConference: nextFc,
-      },
-    });
+  const handleCancelChanges = () => {
+    if (isSaving) return;
+    setDraftState(null);
+    setSaveError(null);
+    setToastMessage('Alterações pendentes descartadas.');
+  };
+
+  const handleSaveConference = async () => {
+    if (isSaving || !hasChanges) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateEvent(
+        {
+          ...event,
+          operationalSheets: {
+            ...event.operationalSheets,
+            finalConference: fc,
+          },
+        },
+        false,
+        'Conferência final de evento salva.'
+      );
+      setDraftState(null);
+      setToastMessage('Conferência final salva no servidor com sucesso!');
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Erro ao salvar a conferência final.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const addBreakageRow = () =>
@@ -67,43 +127,48 @@ function FinalConferenceContent() {
         fc.extraHoursWaiters.hourlyRate
       : null);
 
-  const drinksSubtotal =
-    fc.extraHoursDrinks.subtotal ??
-    (fc.extraHoursDrinks.hours && fc.extraHoursDrinks.hourlyRate
-      ? fc.extraHoursDrinks.hours * fc.extraHoursDrinks.hourlyRate
-      : null);
-
-  const totalBreakagesAmount = fc.breakages.reduce(
-    (sum, b) =>
-      b.quantity > 0 && b.replacementUnitPrice !== null
-        ? sum + b.quantity * b.replacementUnitPrice
-        : sum,
-    0
-  );
-
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950">
             5.7 Ficha de Conferência Final de Evento
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Digitalização integral de ficha conferencia final de evento.pdf (Quebras, Horas
-            extras, Sobras de bebidas e Materiais para devolução).
+            Quebras, hora extra de garçons, sobras de bebidas, devoluções e assinaturas digitais de encerramento.
           </p>
         </div>
 
         {event.status !== 'finalizado' && (
           <Button
             variant="secondary"
-            onClick={() =>
-              updateEvent(
-                { ...event, status: 'finalizado' },
-                false,
-                'Evento marcado como Finalizado após conferência final.'
-              )
-            }
+            disabled={isSaving}
+            onClick={async () => {
+              setIsSaving(true);
+              setSaveError(null);
+              try {
+                await updateEvent(
+                  {
+                    ...event,
+                    status: 'finalizado',
+                    operationalSheets: {
+                      ...event.operationalSheets,
+                      finalConference: fc,
+                    },
+                  },
+                  false,
+                  'Evento marcado como Finalizado após conferência final.'
+                );
+                setDraftState(null);
+                setToastMessage('Evento marcado como Finalizado e conferência salva!');
+              } catch (err) {
+                setSaveError(
+                  err instanceof Error ? err.message : 'Erro ao finalizar o evento.'
+                );
+              } finally {
+                setIsSaving(false);
+              }
+            }}
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             Marcar evento como Finalizado
@@ -131,8 +196,8 @@ function FinalConferenceContent() {
       />
 
       {/* Cabeçalho do fechamento */}
-      <Card className="p-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 print-avoid-break">
-        <div>
+      <Card className="p-4 sm:p-5 grid grid-cols-1 gap-3.5 sm:grid-cols-3 print-avoid-break">
+        <div className="min-w-0">
           <label htmlFor="fc-starts" className="block text-xs font-semibold text-slate-700 mb-1">
             Hora de início
           </label>
@@ -144,7 +209,7 @@ function FinalConferenceContent() {
             className={fieldInputClass}
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label htmlFor="fc-ends" className="block text-xs font-semibold text-slate-700 mb-1">
             Contrato encerra (horário)
           </label>
@@ -156,7 +221,7 @@ function FinalConferenceContent() {
             className={fieldInputClass}
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label htmlFor="fc-time" className="block text-xs font-semibold text-slate-700 mb-1">
             Horário da conferência / encerramento
           </label>
@@ -168,35 +233,11 @@ function FinalConferenceContent() {
             className={fieldInputClass}
           />
         </div>
-        <div>
-          <label htmlFor="fc-elcio" className="block text-xs font-semibold text-slate-700 mb-1">
-            Responsável equipe Elcio (Maître)
-          </label>
-          <input
-            id="fc-elcio"
-            type="text"
-            value={fc.elcioTeamResponsible ?? ''}
-            onChange={(e) => updateFc({ ...fc, elcioTeamResponsible: e.target.value })}
-            className={fieldInputClass}
-          />
-        </div>
-        <div>
-          <label htmlFor="fc-cerim" className="block text-xs font-semibold text-slate-700 mb-1">
-            Nome do Cerimonial conferente
-          </label>
-          <input
-            id="fc-cerim"
-            type="text"
-            value={fc.cerimonialCheckerName ?? ''}
-            onChange={(e) => updateFc({ ...fc, cerimonialCheckerName: e.target.value })}
-            className={fieldInputClass}
-          />
-        </div>
       </Card>
 
       {/* 1 — QUEBRAS OU EXTRAVIO */}
       <Card className="overflow-hidden print-avoid-break">
-        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex items-center justify-between">
+        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold uppercase text-slate-900">
             1 — Quebras ou Extravio
           </h2>
@@ -205,140 +246,76 @@ function FinalConferenceContent() {
             Adicionar linha
           </Button>
         </div>
-        <div tabIndex={0} role="region" aria-label="Quebras ou extravio" className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Quebras ou extravio" className="w-full max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
               <tr>
                 <th scope="col" className="px-3.5 py-2.5">Tipo</th>
                 <th scope="col" className="px-3.5 py-2.5">Quantidade</th>
-                <th scope="col" className="px-3.5 py-2.5">Assinatura Conferente</th>
-                <th scope="col" className="px-3.5 py-2.5">R$ Reposição por peça</th>
-                <th scope="col" className="px-3.5 py-2.5">Subtotal R$</th>
                 <th scope="col" className="no-print px-2 py-2.5"><span className="visually-hidden">Ações</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {fc.breakages.map((brk) => {
-                const sub =
-                  brk.quantity > 0 && brk.replacementUnitPrice !== null
-                    ? brk.quantity * brk.replacementUnitPrice
-                    : null;
-
-                return (
-                  <tr key={brk.id}>
-                    <td className="px-3.5 py-2">
-                      <input
-                        type="text"
-                        aria-label="Tipo de item quebrado"
-                        value={brk.itemType}
-                        onChange={(e) =>
-                          updateFc({
-                            ...fc,
-                            breakages: fc.breakages.map((b) =>
-                              b.id === brk.id ? { ...b, itemType: e.target.value } : b
-                            ),
-                          })
-                        }
-                        placeholder="Tipo do material..."
-                        className="w-full min-w-44 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold print:border-0"
-                      />
-                    </td>
-                    <td className="px-3.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        aria-label={`Quantidade ${brk.itemType}`}
-                        value={brk.quantity}
-                        onChange={(e) =>
-                          updateFc({
-                            ...fc,
-                            breakages: fc.breakages.map((b) =>
-                              b.id === brk.id ? { ...b, quantity: Number(e.target.value) || 0 } : b
-                            ),
-                          })
-                        }
-                        className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs print:border-0"
-                      />
-                    </td>
-                    <td className="px-3.5 py-2">
-                      <input
-                        type="text"
-                        aria-label={`Assinatura conferente ${brk.itemType}`}
-                        value={brk.checkerSignature ?? ''}
-                        onChange={(e) =>
-                          updateFc({
-                            ...fc,
-                            breakages: fc.breakages.map((b) =>
-                              b.id === brk.id ? { ...b, checkerSignature: e.target.value } : b
-                            ),
-                          })
-                        }
-                        placeholder="Visto / Nome"
-                        className="w-36 rounded-lg border border-slate-300 px-2 py-1 text-xs print:border-0"
-                      />
-                    </td>
-                    <td className="px-3.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        aria-label={`Valor reposição ${brk.itemType}`}
-                        value={brk.replacementUnitPrice ?? ''}
-                        onChange={(e) =>
-                          updateFc({
-                            ...fc,
-                            breakages: fc.breakages.map((b) =>
-                              b.id === brk.id
-                                ? {
-                                    ...b,
-                                    replacementUnitPrice:
-                                      e.target.value === '' ? null : Number(e.target.value),
-                                  }
-                                : b
-                            ),
-                          })
-                        }
-                        placeholder="0,00"
-                        className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs print:border-0"
-                      />
-                    </td>
-                    <td className="px-3.5 py-2 text-xs font-semibold text-slate-800">
-                      {sub !== null ? `R$ ${sub.toFixed(2)}` : '—'}
-                    </td>
-                    <td className="no-print px-2 py-2 text-right">
-                      <button
-                        type="button"
-                        aria-label={`Remover linha ${brk.itemType || 'quebra'}`}
-                        onClick={() =>
-                          updateFc({
-                            ...fc,
-                            breakages: fc.breakages.filter((b) => b.id !== brk.id),
-                          })
-                        }
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {fc.breakages.map((brk) => (
+                <tr key={brk.id}>
+                  <td className="px-3.5 py-2">
+                    <input
+                      type="text"
+                      aria-label="Tipo de item quebrado"
+                      value={brk.itemType}
+                      onChange={(e) =>
+                        updateFc({
+                          ...fc,
+                          breakages: fc.breakages.map((b) =>
+                            b.id === brk.id ? { ...b, itemType: e.target.value } : b
+                          ),
+                        })
+                      }
+                      placeholder="Tipo do material..."
+                      className="w-full min-w-44 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold print:border-0"
+                    />
+                  </td>
+                  <td className="px-3.5 py-2">
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label={`Quantidade ${brk.itemType}`}
+                      value={brk.quantity}
+                      onChange={(e) =>
+                        updateFc({
+                          ...fc,
+                          breakages: fc.breakages.map((b) =>
+                            b.id === brk.id ? { ...b, quantity: Number(e.target.value) || 0 } : b
+                          ),
+                        })
+                      }
+                      className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs print:border-0"
+                    />
+                  </td>
+                  <td className="no-print px-2 py-2 text-right">
+                    <button
+                      type="button"
+                      aria-label={`Remover linha ${brk.itemType || 'quebra'}`}
+                      onClick={() =>
+                        updateFc({
+                          ...fc,
+                          breakages: fc.breakages.filter((b) => b.id !== brk.id),
+                        })
+                      }
+                      className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
-            <tfoot>
-              <tr className="border-t border-slate-200 bg-slate-50 font-bold text-xs text-slate-900">
-                <td colSpan={4} className="px-3.5 py-2 text-right">
-                  Total de reposição registrado:
-                </td>
-                <td className="px-3.5 py-2">R$ {totalBreakagesAmount.toFixed(2)}</td>
-                <td className="no-print" />
-              </tr>
-            </tfoot>
           </table>
         </div>
       </Card>
 
       {/* 2 — HORA EXTRA */}
-      <Card className="p-5 space-y-4 print-avoid-break">
+      <Card className="p-4 sm:p-5 space-y-4 print-avoid-break">
         <h2 className="text-sm font-bold uppercase text-slate-900 border-b border-slate-200 pb-2">
           2 — Hora Extra
         </h2>
@@ -347,8 +324,8 @@ function FinalConferenceContent() {
           <p className="text-xs font-bold text-slate-700">
             Hora extra garçons — Por hora por garçom
           </p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="min-w-0">
               <label htmlFor="hew-hrs" className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Qtade Hora
               </label>
@@ -370,7 +347,7 @@ function FinalConferenceContent() {
                 className={fieldInputClass}
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label htmlFor="hew-cnt" className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Qtde garçons
               </label>
@@ -391,7 +368,7 @@ function FinalConferenceContent() {
                 className={fieldInputClass}
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label htmlFor="hew-rate" className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Valor por hora (R$)
               </label>
@@ -413,7 +390,7 @@ function FinalConferenceContent() {
                 className={fieldInputClass}
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Subtotal (R$)
               </span>
@@ -421,111 +398,13 @@ function FinalConferenceContent() {
                 {waitersSubtotal !== null ? `R$ ${waitersSubtotal.toFixed(2)}` : '—'}
               </p>
             </div>
-            <div>
-              <label htmlFor="hew-sig" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Assinatura conferente
-              </label>
-              <input
-                id="hew-sig"
-                type="text"
-                value={fc.extraHoursWaiters.checkerSignature ?? ''}
-                onChange={(e) =>
-                  updateFc({
-                    ...fc,
-                    extraHoursWaiters: {
-                      ...fc.extraHoursWaiters,
-                      checkerSignature: e.target.value,
-                    },
-                  })
-                }
-                className={fieldInputClass}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-3 border-t border-slate-100 pt-3">
-          <p className="text-xs font-bold text-slate-700">Hora extra bebidas — Por hora</p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div>
-              <label htmlFor="hed-hrs" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Qtade Hora
-              </label>
-              <input
-                id="hed-hrs"
-                type="number"
-                min={0}
-                step="0.5"
-                value={fc.extraHoursDrinks.hours ?? ''}
-                onChange={(e) =>
-                  updateFc({
-                    ...fc,
-                    extraHoursDrinks: {
-                      ...fc.extraHoursDrinks,
-                      hours: e.target.value === '' ? null : Number(e.target.value),
-                    },
-                  })
-                }
-                className={fieldInputClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="hed-rate" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Valor por hora (R$)
-              </label>
-              <input
-                id="hed-rate"
-                type="number"
-                min={0}
-                step="0.01"
-                value={fc.extraHoursDrinks.hourlyRate ?? ''}
-                onChange={(e) =>
-                  updateFc({
-                    ...fc,
-                    extraHoursDrinks: {
-                      ...fc.extraHoursDrinks,
-                      hourlyRate: e.target.value === '' ? null : Number(e.target.value),
-                    },
-                  })
-                }
-                className={fieldInputClass}
-              />
-            </div>
-            <div>
-              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Subtotal (R$)
-              </span>
-              <p className="min-h-12 flex items-center text-sm font-bold text-slate-900">
-                {drinksSubtotal !== null ? `R$ ${drinksSubtotal.toFixed(2)}` : '—'}
-              </p>
-            </div>
-            <div>
-              <label htmlFor="hed-sig" className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Assinatura conferente
-              </label>
-              <input
-                id="hed-sig"
-                type="text"
-                value={fc.extraHoursDrinks.checkerSignature ?? ''}
-                onChange={(e) =>
-                  updateFc({
-                    ...fc,
-                    extraHoursDrinks: {
-                      ...fc.extraHoursDrinks,
-                      checkerSignature: e.target.value,
-                    },
-                  })
-                }
-                className={fieldInputClass}
-              />
-            </div>
           </div>
         </div>
       </Card>
 
       {/* 3 — CONFERÊNCIA SOBRA DE BEBIDAS */}
       <Card className="overflow-hidden print-avoid-break">
-        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex items-center justify-between">
+        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold uppercase text-slate-900">
             3 — Conferência Sobra de Bebidas
           </h2>
@@ -534,14 +413,13 @@ function FinalConferenceContent() {
             Adicionar linha
           </Button>
         </div>
-        <div tabIndex={0} role="region" aria-label="Sobra de bebidas" className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Sobra de bebidas" className="w-full max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
               <tr>
                 <th scope="col" className="px-3.5 py-2.5">Tipo</th>
                 <th scope="col" className="px-3.5 py-2.5">Qtade</th>
                 <th scope="col" className="px-3.5 py-2.5">Onde deixou ou com quem</th>
-                <th scope="col" className="px-3.5 py-2.5">Assinatura Conferente</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -597,22 +475,6 @@ function FinalConferenceContent() {
                       className="w-full min-w-44 rounded-lg border border-slate-300 px-2.5 py-1 text-xs print:border-0"
                     />
                   </td>
-                  <td className="px-3.5 py-2">
-                    <input
-                      type="text"
-                      aria-label={`Assinatura sobra ${row.drinkType}`}
-                      value={row.checkerSignature ?? ''}
-                      onChange={(e) =>
-                        updateFc({
-                          ...fc,
-                          leftoverDrinks: fc.leftoverDrinks.map((r) =>
-                            r.id === row.id ? { ...r, checkerSignature: e.target.value } : r
-                          ),
-                        })
-                      }
-                      className="w-36 rounded-lg border border-slate-300 px-2.5 py-1 text-xs print:border-0"
-                    />
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -622,7 +484,7 @@ function FinalConferenceContent() {
 
       {/* 4 — CONFERÊNCIA DE MATERIAL EXTRA PARA DEVOLUÇÃO */}
       <Card className="overflow-hidden print-avoid-break">
-        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex items-center justify-between">
+        <div className="border-b border-slate-200 bg-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold uppercase text-slate-900">
             4 — Conferência de Material Extra para Devolução
           </h2>
@@ -631,14 +493,13 @@ function FinalConferenceContent() {
             Adicionar linha
           </Button>
         </div>
-        <div tabIndex={0} role="region" aria-label="Material extra para devolução" className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Material extra para devolução" className="w-full max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
               <tr>
                 <th scope="col" className="px-3.5 py-2.5">Tipo</th>
                 <th scope="col" className="px-3.5 py-2.5">Qtade</th>
                 <th scope="col" className="px-3.5 py-2.5">Onde deixou ou com quem</th>
-                <th scope="col" className="px-3.5 py-2.5">Assinatura Conferente</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -692,22 +553,6 @@ function FinalConferenceContent() {
                       className="w-full min-w-44 rounded-lg border border-slate-300 px-2.5 py-1 text-xs print:border-0"
                     />
                   </td>
-                  <td className="px-3.5 py-2">
-                    <input
-                      type="text"
-                      aria-label={`Assinatura devolução ${row.materialType}`}
-                      value={row.checkerSignature ?? ''}
-                      onChange={(e) =>
-                        updateFc({
-                          ...fc,
-                          extraMaterialsReturn: fc.extraMaterialsReturn.map((r) =>
-                            r.id === row.id ? { ...r, checkerSignature: e.target.value } : r
-                          ),
-                        })
-                      }
-                      className="w-36 rounded-lg border border-slate-300 px-2.5 py-1 text-xs print:border-0"
-                    />
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -716,7 +561,7 @@ function FinalConferenceContent() {
       </Card>
 
       {/* 5 — ASSINATURAS DIGITAIS DE ENCERRAMENTO */}
-      <Card className="p-5 space-y-4 print-avoid-break">
+      <Card className="p-4 sm:p-5 space-y-4 print-avoid-break">
         <div className="border-b border-slate-200 pb-2">
           <h2 className="text-sm font-bold uppercase text-slate-900">
             5 — Assinaturas Digitais de Encerramento (Maître &amp; Cerimonial)
@@ -787,8 +632,8 @@ function FinalConferenceContent() {
         </div>
       </Card>
 
-      {/* Observações e envio de foto */}
-      <Card className="p-5 space-y-3 border-amber-300 bg-amber-50/50 print-avoid-break">
+      {/* Observações finais e salvamento explícito */}
+      <Card className="p-4 sm:p-5 space-y-4 border-amber-300 bg-amber-50/50 print-avoid-break">
         <div>
           <label htmlFor="fc-notes" className="block text-xs font-semibold text-slate-700 mb-1">
             Observações finais do evento
@@ -801,17 +646,61 @@ function FinalConferenceContent() {
             className={fieldInputClass}
           />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-xs font-bold text-amber-950">{fc.photoInstruction}</p>
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-amber-950 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={fc.photoSentConfirmed}
-              onChange={() => updateFc({ ...fc, photoSentConfirmed: !fc.photoSentConfirmed })}
-              className="h-5 w-5 accent-emerald-600"
-            />
-            Foto enviada para 41 999093385
-          </label>
+
+        <div className="no-print space-y-3 border-t border-amber-200/80 pt-3">
+          {saveError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+            >
+              {saveError}
+            </div>
+          )}
+
+          {toastMessage && (
+            <div
+              role="status"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {toastMessage}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-700">
+              {hasChanges
+                ? 'Você possui alterações pendentes nesta ficha. Clique em Salvar para gravar no banco.'
+                : 'Todas as informações e assinaturas desta conferência estão salvas.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!hasChanges || isSaving}
+                onClick={handleCancelChanges}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={!hasChanges || isSaving}
+                onClick={handleSaveConference}
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Salvando conferência...
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    Salvar conferência final
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
         </div>
       </Card>
     </div>

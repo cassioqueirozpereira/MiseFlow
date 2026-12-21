@@ -157,7 +157,7 @@ function MeatsSheetContent() {
               tabIndex={0}
               role="region"
               aria-label="Tabela de carnes e preparo"
-              className="overflow-x-auto"
+              className="w-full max-w-full overflow-x-auto overscroll-x-contain"
             >
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-100 text-xs font-bold uppercase text-slate-700">

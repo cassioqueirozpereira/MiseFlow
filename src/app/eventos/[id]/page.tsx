@@ -423,7 +423,7 @@ function EventDetailContent() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 min-w-52">
+          <div className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 lg:w-auto lg:min-w-52">
             <p className="text-xs font-semibold text-slate-600">Progresso operacional</p>
             <p className="mt-0.5 text-xl font-bold text-slate-950">{progress.percentage}%</p>
             <p className="text-xs text-amber-800 font-medium">

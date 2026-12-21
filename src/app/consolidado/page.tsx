@@ -252,7 +252,7 @@ function ConsolidadoContent() {
             <Badge tone="amber">{report.pendingQuantitiesCount} itens pendentes de cálculo</Badge>
           </div>
 
-          <div className="flex gap-2" role="group" aria-label="Modo de visualização">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Modo de visualização">
             <Button
               variant={viewMode === 'consolidada' ? 'secondary' : 'outline'}
               onClick={() => setViewMode('consolidada')}
@@ -337,7 +337,7 @@ function ConsolidadoContent() {
                 tabIndex={0}
                 role="region"
                 aria-label={`Consolidado: ${group.label}`}
-                className="overflow-x-auto"
+                className="w-full max-w-full overflow-x-auto overscroll-x-contain"
               >
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
@@ -418,7 +418,7 @@ function ConsolidadoContent() {
                   tabIndex={0}
                   role="region"
                   aria-label={`Itens de ${evt.eventName}`}
-                  className="overflow-x-auto"
+                  className="w-full max-w-full overflow-x-auto overscroll-x-contain"
                 >
                   <table className="w-full text-left text-sm">
                     <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">

@@ -231,7 +231,7 @@ function ProductionSheetContent() {
                 tabIndex={0}
                 role="region"
                 aria-label={`Tabela de produção: ${group.label}`}
-                className="overflow-x-auto"
+                className="w-full max-w-full overflow-x-auto overscroll-x-contain"
               >
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">

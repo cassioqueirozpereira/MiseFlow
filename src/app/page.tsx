@@ -478,7 +478,7 @@ export default function DashboardPage() {
 
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                         {/* Progresso operacional */}
-                        <div className="min-w-44 rounded-xl bg-slate-50 p-3 border border-slate-200">
+                        <div className="w-full rounded-xl bg-slate-50 p-3 border border-slate-200 sm:w-auto sm:min-w-44">
                           <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                             <span>Progresso fichas</span>
                             <span>{progress.percentage}%</span>
@@ -529,55 +529,59 @@ export default function DashboardPage() {
               </Button>
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-slate-500">
-              {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => (
-                <div key={d} className="py-1.5">
-                  {d}
+            <div className="w-full max-w-full overflow-x-auto overscroll-x-contain">
+              <div className="min-w-[540px] space-y-1.5">
+                <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-slate-500">
+                  {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => (
+                    <div key={d} className="py-1.5">
+                      {d}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
-              {calendarDays.map((cell, idx) => {
-                if (!cell.iso) {
-                  return <div key={`empty-${idx}`} className="min-h-24 rounded-xl bg-slate-50/50" />;
-                }
-                const dayEvents = filteredEvents.filter((e) => e.date === cell.iso);
-                const totalPax = dayEvents.reduce((s, e) => s + getEventTotalGuests(e), 0);
-                const isToday = cell.iso === todayIso;
+                <div className="grid grid-cols-7 gap-1.5">
+                  {calendarDays.map((cell, idx) => {
+                    if (!cell.iso) {
+                      return <div key={`empty-${idx}`} className="min-h-24 rounded-xl bg-slate-50/50" />;
+                    }
+                    const dayEvents = filteredEvents.filter((e) => e.date === cell.iso);
+                    const totalPax = dayEvents.reduce((s, e) => s + getEventTotalGuests(e), 0);
+                    const isToday = cell.iso === todayIso;
 
-                return (
-                  <div
-                    key={cell.iso}
-                    className={`min-h-24 rounded-xl border p-2 flex flex-col gap-1 ${
-                      isToday
-                        ? 'border-amber-500 bg-amber-50/40'
-                        : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800">{cell.dayNumber}</span>
-                      {dayEvents.length > 0 && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                          {totalPax} pax
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      {dayEvents.map((e) => (
-                        <Link
-                          key={e.id}
-                          href={`/eventos/${e.id}`}
-                          className="block truncate rounded-md bg-slate-900 px-1.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700"
-                          title={`${e.name} (${e.startTime})`}
-                        >
-                          {e.startTime} {e.name}
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+                    return (
+                      <div
+                        key={cell.iso}
+                        className={`min-w-0 min-h-24 rounded-xl border p-2 flex flex-col gap-1 ${
+                          isToday
+                            ? 'border-amber-500 bg-amber-50/40'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-800">{cell.dayNumber}</span>
+                          {dayEvents.length > 0 && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              {totalPax} pax
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          {dayEvents.map((e) => (
+                            <Link
+                              key={e.id}
+                              href={`/eventos/${e.id}`}
+                              className="block truncate rounded-md bg-slate-900 px-1.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700"
+                              title={`${e.name} (${e.startTime})`}
+                            >
+                              {e.startTime} {e.name}
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         )}

@@ -154,7 +154,7 @@ export function SignaturePad({
   const displayName = signerName.trim() || value?.signerName || 'Não informado';
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 print:border-slate-900">
+    <div className="min-w-0 max-w-full rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 space-y-3 print:border-slate-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold uppercase tracking-wide text-slate-900">{title}</h3>
         {value && !showCanvas && (
@@ -220,7 +220,7 @@ export function SignaturePad({
             <p id={canvasHintId} className="text-xs text-slate-600">
               Assine com o dedo ou mouse no quadro abaixo e clique em Confirmar assinatura.
             </p>
-            <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-2">
+            <div className="min-w-0 overflow-hidden rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-2">
               <canvas
                 ref={canvasRef}
                 role="img"
@@ -230,7 +230,7 @@ export function SignaturePad({
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerEnd}
                 onPointerCancel={handlePointerEnd}
-                className="block h-36 w-full cursor-crosshair rounded-lg bg-white touch-none"
+                className="block h-36 w-full max-w-full cursor-crosshair rounded-lg bg-white touch-none"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

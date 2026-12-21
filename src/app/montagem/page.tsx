@@ -927,7 +927,7 @@ function WaiterSetupContent() {
           tabIndex={0}
           role="region"
           aria-label="Bebidas servidas no evento"
-          className="overflow-x-auto"
+          className="w-full max-w-full overflow-x-auto overscroll-x-contain"
         >
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
@@ -1111,7 +1111,7 @@ function WaiterSetupContent() {
             />
             Verificar no local
           </label>
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold text-slate-700">Vai ter Bartender:</span>
             <select
               aria-label="Vai ter Bartender"

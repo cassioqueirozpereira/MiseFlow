@@ -148,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row print:block bg-slate-50 text-slate-950">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col lg:flex-row print:block bg-slate-50 text-slate-950">
       <a
         href="#main-content"
         className="visually-hidden focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-amber-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white"
@@ -213,41 +213,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Cabeçalho mobile / tablet */}
-      <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-        <div className="flex items-center gap-3">
+      <header className="no-print sticky top-0 z-30 flex w-full max-w-full items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4 sm:py-3 lg:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Abrir menu de navegação"
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 hover:bg-slate-100 cursor-pointer"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 hover:bg-slate-100 cursor-pointer"
           >
             <Menu className="h-6 w-6" aria-hidden="true" />
           </button>
-          <div>
-            <p className="text-base font-bold text-slate-950">MiseFlow</p>
-            <p className="text-xs text-slate-500">Gestão Operacional</p>
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold text-slate-950">MiseFlow</p>
+            <p className="hidden truncate text-xs text-slate-500 sm:block">Gestão Operacional</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {persistenceMode === 'postgres-api' && auth.user ? (
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer sm:px-3"
             >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Sair</span>
             </button>
           ) : null}
           {canAccessModule('events_write') ? (
             <Link
               href="/eventos/novo"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700 sm:px-3.5 sm:text-sm"
             >
-              <PlusCircle className="h-4 w-4" aria-hidden="true" />
+              <PlusCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Novo evento</span>
             </Link>
           ) : null}
@@ -295,8 +295,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </dialog>
 
       {/* Área principal */}
-      <main id="main-content" className="flex-1 min-w-0">
-        <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</div>
+      <main id="main-content" className="flex-1 min-w-0 w-full">
+        <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
       </main>
     </div>
   );

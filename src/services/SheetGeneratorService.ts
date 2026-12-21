@@ -803,17 +803,17 @@ export function generateOperationalSheets(
   // --------------------------------------------------------------------------
   const finalConference: FinalConferenceSheet = prev?.finalConference ?? {
     breakages: [
-      { id: 'brk_taca_vidro', itemType: 'TAÇA MISTA VIDRO', quantity: 0, replacementUnitPrice: 15 },
-      { id: 'brk_taca_cristal', itemType: 'TAÇA MISTA CRISTAL', quantity: 0, replacementUnitPrice: 40 },
-      { id: 'brk_finger_food', itemType: 'MATERIAL DE FINGER FOOD', quantity: 0, replacementUnitPrice: null },
-      { id: 'brk_jarra', itemType: 'JARRA', quantity: 0, replacementUnitPrice: null },
-      { id: 'brk_prato_grande', itemType: 'PRATO GRANDE', quantity: 0, replacementUnitPrice: null },
-      { id: 'brk_prato_sobremesa', itemType: 'PRATO DE SOBREMESA', quantity: 0, replacementUnitPrice: null },
+      { id: 'brk_taca_vidro', itemType: 'TAÇA MISTA VIDRO', quantity: null, replacementUnitPrice: 15 },
+      { id: 'brk_taca_cristal', itemType: 'TAÇA MISTA CRISTAL', quantity: null, replacementUnitPrice: 40 },
+      { id: 'brk_finger_food', itemType: 'MATERIAL DE FINGER FOOD', quantity: null, replacementUnitPrice: null },
+      { id: 'brk_jarra', itemType: 'JARRA', quantity: null, replacementUnitPrice: null },
+      { id: 'brk_prato_grande', itemType: 'PRATO GRANDE', quantity: null, replacementUnitPrice: null },
+      { id: 'brk_prato_sobremesa', itemType: 'PRATO DE SOBREMESA', quantity: null, replacementUnitPrice: null },
     ],
     extraHoursWaiters: {
       hours: null,
       waitersCount: null,
-      hourlyRate: 60,
+      hourlyRate: 50,
       subtotal: null,
     },
     extraHoursDrinks: {

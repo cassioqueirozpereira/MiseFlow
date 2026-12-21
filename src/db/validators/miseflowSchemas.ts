@@ -616,7 +616,7 @@ export const FinalConferenceSheetSchema = z.object({
     z.object({
       id: z.string().min(1),
       itemType: z.string(),
-      quantity: z.number().int().min(0),
+      quantity: z.number().int().min(0).nullable(),
       replacementUnitPrice: z.number().finite().nullable(),
       checkerSignature: z.string().optional(),
     })

@@ -595,7 +595,7 @@ export interface WaiterSetupSheet {
 export interface FinalConferenceBreakageItem {
   id: string;
   itemType: string;
-  quantity: number;
+  quantity: number | null;
   replacementUnitPrice: number | null;
   checkerSignature?: string;
 }

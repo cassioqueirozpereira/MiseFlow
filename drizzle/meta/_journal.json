@@ -22,6 +22,13 @@
       "when": 1797567461945,
       "tag": "0002_0003_waiter_drinks_manual_override",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797818196443,
+      "tag": "0003_0004_final_conference_signatures",
+      "breakpoints": true
     }
   ]
 }

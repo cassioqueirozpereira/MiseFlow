@@ -616,11 +616,20 @@ export interface FinalConferenceReturnItem {
   checkerSignature?: string;
 }
 
+export interface DigitalSignatureCapture {
+  signerName?: string;
+  dataUrl: string;
+  signedAt: string;
+}
+
 export interface FinalConferenceSheet {
+  eventStartedAt?: string;
   contractEndsAt?: string;
   conferenceTime?: string;
   elcioTeamResponsible?: string;
   cerimonialCheckerName?: string;
+  maitreSignature?: DigitalSignatureCapture;
+  cerimonialSignature?: DigitalSignatureCapture;
   breakages: FinalConferenceBreakageItem[];
   extraHoursWaiters: {
     hours: number | null;

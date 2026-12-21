@@ -592,11 +592,26 @@ export const WaiterSetupSheetSchema = z.object({
   }),
 });
 
+export const DigitalSignatureCaptureSchema = z.object({
+  signerName: z.string().trim().max(120).optional(),
+  dataUrl: z
+    .string()
+    .max(250_000, 'Assinatura digital excede o tamanho máximo permitido.')
+    .refine(
+      (val) => val.startsWith('data:image/png;base64,'),
+      'Formato de assinatura digital inválido.'
+    ),
+  signedAt: z.string().min(1),
+});
+
 export const FinalConferenceSheetSchema = z.object({
+  eventStartedAt: z.string().optional(),
   contractEndsAt: z.string().optional(),
   conferenceTime: z.string().optional(),
   elcioTeamResponsible: z.string().optional(),
   cerimonialCheckerName: z.string().optional(),
+  maitreSignature: DigitalSignatureCaptureSchema.optional(),
+  cerimonialSignature: DigitalSignatureCaptureSchema.optional(),
   breakages: z.array(
     z.object({
       id: z.string().min(1),

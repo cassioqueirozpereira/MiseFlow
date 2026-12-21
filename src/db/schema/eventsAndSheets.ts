@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   CustomEventVariable,
+  DigitalSignatureCapture,
   FinalConferenceBreakageItem,
   FinalConferenceDrinkLeftover,
   FinalConferenceReturnItem,
@@ -589,10 +590,13 @@ export const eventFinalConferences = pgTable(
     tenantId: text('tenant_id')
       .notNull()
       .references(() => tenants.id, { onDelete: 'cascade' }),
+    eventStartedAt: text('event_started_at'),
     contractEndsAt: text('contract_ends_at'),
     conferenceTime: text('conference_time'),
     elcioTeamResponsible: text('elcio_team_responsible'),
     cerimonialCheckerName: text('cerimonial_checker_name'),
+    maitreSignature: jsonb('maitre_signature').$type<DigitalSignatureCapture | null>(),
+    cerimonialSignature: jsonb('cerimonial_signature').$type<DigitalSignatureCapture | null>(),
     breakages: jsonb('breakages').$type<FinalConferenceBreakageItem[]>().notNull().default([]),
     extraHoursWaiters: jsonb('extra_hours_waiters')
       .$type<{

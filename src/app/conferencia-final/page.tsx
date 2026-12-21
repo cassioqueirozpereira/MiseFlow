@@ -5,6 +5,7 @@ import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
+import { SignaturePad } from '@/components/SignaturePad';
 import { Button, Card, fieldInputClass } from '@/components/ui/primitives';
 import { generateUniqueId } from '@/services/EventService';
 import type { FinalConferenceSheet } from '@/types';
@@ -121,6 +122,7 @@ function FinalConferenceContent() {
         sheetCategory="Fechamento e Devoluções"
         event={event}
         extraFields={[
+          { label: 'Início do Evento', value: fc.eventStartedAt ?? event.startTime ?? '—' },
           { label: 'Contrato Encerra', value: fc.contractEndsAt ?? event.endTime ?? '—' },
           { label: 'Horário Conferência', value: fc.conferenceTime ?? '—' },
           { label: 'Responsável Elcio', value: fc.elcioTeamResponsible ?? '—' },
@@ -129,7 +131,19 @@ function FinalConferenceContent() {
       />
 
       {/* Cabeçalho do fechamento */}
-      <Card className="p-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 print-avoid-break">
+      <Card className="p-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 print-avoid-break">
+        <div>
+          <label htmlFor="fc-starts" className="block text-xs font-semibold text-slate-700 mb-1">
+            Hora de início
+          </label>
+          <input
+            id="fc-starts"
+            type="time"
+            value={fc.eventStartedAt ?? event.startTime ?? ''}
+            onChange={(e) => updateFc({ ...fc, eventStartedAt: e.target.value })}
+            className={fieldInputClass}
+          />
+        </div>
         <div>
           <label htmlFor="fc-ends" className="block text-xs font-semibold text-slate-700 mb-1">
             Contrato encerra (horário)
@@ -156,7 +170,7 @@ function FinalConferenceContent() {
         </div>
         <div>
           <label htmlFor="fc-elcio" className="block text-xs font-semibold text-slate-700 mb-1">
-            Responsável equipe Elcio no final
+            Responsável equipe Elcio (Maître)
           </label>
           <input
             id="fc-elcio"
@@ -698,6 +712,78 @@ function FinalConferenceContent() {
               ))}
             </tbody>
           </table>
+        </div>
+      </Card>
+
+      {/* 5 — ASSINATURAS DIGITAIS DE ENCERRAMENTO */}
+      <Card className="p-5 space-y-4 print-avoid-break">
+        <div className="border-b border-slate-200 pb-2">
+          <h2 className="text-sm font-bold uppercase text-slate-900">
+            5 — Assinaturas Digitais de Encerramento (Maître &amp; Cerimonial)
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-600 no-print">
+            Preenchimento conjunto ao final do evento com visto digital do Maître e do Cerimonial.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <SignaturePad
+            key={`${event.id}_maitre`}
+            title="Assinatura do Maître (Equipe Elcio)"
+            signerLabel="Nome do Maître responsável"
+            signerPlaceholder="Nome completo do Maître..."
+            signerName={fc.elcioTeamResponsible ?? ''}
+            onSignerNameChange={(name) =>
+              updateFc({
+                ...fc,
+                elcioTeamResponsible: name,
+                ...(fc.maitreSignature
+                  ? {
+                      maitreSignature: {
+                        ...fc.maitreSignature,
+                        signerName: name.trim() || undefined,
+                      },
+                    }
+                  : {}),
+              })
+            }
+            value={fc.maitreSignature}
+            onSaveSignature={(sig) =>
+              updateFc({
+                ...fc,
+                maitreSignature: sig,
+              })
+            }
+          />
+
+          <SignaturePad
+            key={`${event.id}_cerimonial`}
+            title="Assinatura do Cerimonial"
+            signerLabel="Nome do Cerimonial conferente"
+            signerPlaceholder="Nome completo do Cerimonial..."
+            signerName={fc.cerimonialCheckerName ?? ''}
+            onSignerNameChange={(name) =>
+              updateFc({
+                ...fc,
+                cerimonialCheckerName: name,
+                ...(fc.cerimonialSignature
+                  ? {
+                      cerimonialSignature: {
+                        ...fc.cerimonialSignature,
+                        signerName: name.trim() || undefined,
+                      },
+                    }
+                  : {}),
+              })
+            }
+            value={fc.cerimonialSignature}
+            onSaveSignature={(sig) =>
+              updateFc({
+                ...fc,
+                cerimonialSignature: sig,
+              })
+            }
+          />
         </div>
       </Card>
 

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
+import { SheetSaveBar } from '@/components/SheetSaveBar';
 import {
   Badge,
   Button,
@@ -39,25 +40,50 @@ function ProductionSheetContent() {
   const [search, setSearch] = useState('');
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [draftState, setDraftState] = useState<{
+    baseKey: string;
+    production: ProductionSheetItem[];
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const updateItem = async (
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const sheetBaseKey = event ? `${event.id}:${event.version ?? 0}:${event.updatedAt}` : '';
+  const activeDraft =
+    draftState && draftState.baseKey === sheetBaseKey ? draftState : null;
+
+  const productionItems = useMemo(
+    () => activeDraft?.production ?? event?.operationalSheets.production ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+
+  const hasChanges = useMemo(() => {
+    if (!event || !activeDraft) return false;
+    return (
+      JSON.stringify(activeDraft.production) !==
+      JSON.stringify(event.operationalSheets.production)
+    );
+  }, [activeDraft, event]);
+
+  const updateItem = (
     itemId: string,
     patch: Partial<Pick<ProductionSheetItem, 'status' | 'responsible' | 'notes' | 'contextNote'>>
   ) => {
     if (!event) return;
-    const nextProduction = event.operationalSheets.production.map((item) =>
+    const nextProduction = productionItems.map((item) =>
       item.id === itemId ? { ...item, ...patch } : item
     );
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        production: nextProduction,
-      },
-    });
+    setDraftState({ baseKey: sheetBaseKey, production: nextProduction });
+    setSaveError(null);
   };
 
-  const addPreparationToEvent = async (prepId: string) => {
+  const addPreparationToEvent = (prepId: string) => {
     if (!event) return;
     const prep = db.preparations.find((p) => p.id === prepId);
     if (!prep) return;
@@ -79,28 +105,58 @@ function ProductionSheetContent() {
       notes: prep.notes,
     };
 
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        production: [...event.operationalSheets.production, newItem],
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      production: [...productionItems, newItem],
     });
+    setSaveError(null);
     setAddModalOpen(false);
     setCatalogSearch('');
+  };
+
+  const handleSaveProduction = async () => {
+    if (!event || isSaving || !hasChanges) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateEvent(
+        {
+          ...event,
+          operationalSheets: {
+            ...event.operationalSheets,
+            production: productionItems,
+          },
+        },
+        false,
+        'Ficha de Produção Cozinha atualizada.'
+      );
+      setDraftState(null);
+      setToastMessage('Ficha de Produção salva no servidor com sucesso!');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar Ficha de Produção.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCancelProduction = () => {
+    if (isSaving) return;
+    setDraftState(null);
+    setSaveError(null);
+    setToastMessage('Alterações pendentes descartadas.');
   };
 
   const filteredItems = useMemo(() => {
     if (!event) return [];
     const q = search.trim().toLowerCase();
-    return event.operationalSheets.production.filter((item) => {
+    return productionItems.filter((item) => {
       if (categoryFilter !== 'todos' && item.category !== categoryFilter) return false;
       if (!q) return true;
       return `${item.name} ${item.contextNote ?? ''} ${item.responsible ?? ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [event, categoryFilter, search]);
+  }, [event, productionItems, categoryFilter, search]);
 
   const groupedSections = useMemo(() => {
     return PREP_CATEGORY_ORDER.map((cat) => ({
@@ -110,16 +166,16 @@ function ProductionSheetContent() {
   }, [filteredItems]);
 
   const summary = useMemo(() => {
-    const all = event?.operationalSheets.production ?? [];
+    const all = productionItems;
     return {
       total: all.length,
       done: all.filter((i) => i.status === 'concluido').length,
       inProgress: all.filter((i) => i.status === 'em_andamento').length,
     };
-  }, [event]);
+  }, [productionItems]);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950">
@@ -320,6 +376,18 @@ function ProductionSheetContent() {
       )}
 
       {/* Modal para adicionar preparação da listagem original */}
+      {event && (
+        <SheetSaveBar
+          hasChanges={hasChanges}
+          isSaving={isSaving}
+          saveError={saveError}
+          toastMessage={toastMessage}
+          saveLabel="Salvar ficha de produção"
+          onSave={handleSaveProduction}
+          onCancel={handleCancelProduction}
+        />
+      )}
+
       <NativeDialog
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}

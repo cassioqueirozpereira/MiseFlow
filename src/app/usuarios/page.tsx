@@ -167,7 +167,7 @@ export default function UsuariosPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-950">Equipe, Convites e Sessões</h1>
         <p className="text-sm text-slate-600">
@@ -213,7 +213,7 @@ export default function UsuariosPage() {
               Convite gerado (token exibido uma única vez):
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded bg-white px-2.5 py-1 text-xs font-mono text-emerald-900 border border-emerald-200">
+              <code className="max-w-full break-all rounded bg-white px-2.5 py-1 text-xs font-mono text-emerald-900 border border-emerald-200">
                 /convite?token={generatedToken}
               </code>
               <Button type="button" variant="secondary" onClick={handleCopyInviteLink}>
@@ -276,8 +276,8 @@ export default function UsuariosPage() {
         ) : (
           <div className="divide-y divide-slate-200">
             {invitations.map((inv) => (
-              <div key={inv.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
-                <div>
+              <div key={inv.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="min-w-0">
                   <span className="font-medium text-slate-900">{inv.email}</span>{' '}
                   <span className="text-xs text-slate-500">· {ROLE_LABELS[inv.role]}</span>
                   <p className="text-xs text-slate-500">
@@ -313,8 +313,8 @@ export default function UsuariosPage() {
           {sessions.map((s) => {
             const owner = users.find((u) => u.id === s.userId);
             return (
-              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                <div>
+              <div key={s.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
                   <p className="font-semibold text-slate-900">
                     {owner?.name ?? s.userId} ({owner?.email ?? ''})
                     {s.id === auth.user?.sessionId ? ' · Sessão atual' : ''}

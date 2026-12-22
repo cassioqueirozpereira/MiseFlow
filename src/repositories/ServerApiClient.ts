@@ -10,6 +10,7 @@ import type {
   MiseFlowEvent,
   Preparation,
   Product,
+  WaiterChecklistAttachmentMeta,
 } from '@/types';
 
 export type {
@@ -292,6 +293,37 @@ export async function fetchConsolidationFromServer(
     { cache: 'no-store' }
   );
   return res.report;
+}
+
+export async function uploadWaiterAttachmentOnServer(
+  eventId: string,
+  payload: {
+    fileName: string;
+    mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+    contentBase64: string;
+  }
+): Promise<WaiterChecklistAttachmentMeta> {
+  const res = await requestJson<{ attachment: WaiterChecklistAttachmentMeta }>(
+    `/api/events/${encodeURIComponent(eventId)}/attachments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    EVENT_UPDATE_TIMEOUT_MS
+  );
+  return res.attachment;
+}
+
+export async function deleteWaiterAttachmentOnServer(
+  eventId: string,
+  attachmentId: string
+): Promise<void> {
+  await requestJson<{ ok: boolean }>(
+    `/api/events/${encodeURIComponent(eventId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 export type ServerUserRole = 'admin' | 'chef' | 'operational';

@@ -6,6 +6,7 @@ import { MiseFlowRepository } from '@/repositories/MiseFlowRepository';
 import {
   createEventOnServer,
   deleteEventOnServer,
+  deleteWaiterAttachmentOnServer,
   duplicatePackageOnServer,
   fetchAuthSession,
   fetchServerState,
@@ -16,6 +17,7 @@ import {
   updateEventOnServer,
   updateEventSheetOnServer,
   updateSettingsOnServer,
+  uploadWaiterAttachmentOnServer,
   upsertClientOnServer,
   upsertDishOnServer,
   upsertPackageOnServer,
@@ -43,6 +45,8 @@ import type {
   MiseFlowEvent,
   Preparation,
   Product,
+  WaiterChecklistAttachmentMeta,
+  WaiterSetupSheet,
 } from '@/types';
 
 export type ModulePermissionKey =
@@ -73,6 +77,20 @@ interface MiseFlowContextValue {
     replaceContractPackage?: boolean
   ) => Promise<MiseFlowEvent>;
   deleteEvent: (eventId: string) => Promise<void>;
+  updateWaiterSetupSheet: (
+    eventId: string,
+    setup: WaiterSetupSheet,
+    auditSummary?: string
+  ) => Promise<MiseFlowEvent>;
+  uploadWaiterAttachment: (
+    eventId: string,
+    payload: {
+      fileName: string;
+      mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      contentBase64: string;
+    }
+  ) => Promise<WaiterChecklistAttachmentMeta>;
+  deleteWaiterAttachment: (eventId: string, attachmentId: string) => Promise<void>;
   swapEventDish: (
     eventId: string,
     courseCategory: DishCourseCategory,
@@ -338,9 +356,35 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
         return runServerMutation(async () => {
           let saved: MiseFlowEvent;
 
-          // Perfil operacional persiste alterações exclusivamente via endpoint de fichas (/sheets)
-          if (auth.user?.role === 'operational' && !shouldRegenerateSheets) {
-            const current = db.events.find((e) => e.id === event.id);
+          const current = db.events.find((e) => e.id === event.id);
+          const hasOnlySheetChanges = Boolean(
+            current &&
+              current.status === event.status &&
+              current.name === event.name &&
+              current.code === event.code &&
+              current.clientId === event.clientId &&
+              current.date === event.date &&
+              current.startTime === event.startTime &&
+              current.endTime === event.endTime &&
+              current.venueName === event.venueName &&
+              current.venueAddress === event.venueAddress &&
+              current.eventTypeId === event.eventTypeId &&
+              current.notes === event.notes &&
+              current.adultsCount === event.adultsCount &&
+              current.childrenCount === event.childrenCount &&
+              current.specialGuestsCount === event.specialGuestsCount &&
+              current.staffGuestsCount === event.staffGuestsCount &&
+              current.contractPackageId === event.contractPackageId &&
+              JSON.stringify(current.variables) === JSON.stringify(event.variables) &&
+              JSON.stringify(current.contractSnapshot) === JSON.stringify(event.contractSnapshot)
+          );
+
+          // Usa endpoint granular por ficha (/sheets) para perfil operacional ou edições exclusivas de ficha
+          if (
+            !shouldRegenerateSheets &&
+            !replaceContractPackage &&
+            (auth.user?.role === 'operational' || hasOnlySheetChanges)
+          ) {
             const expectedVersion = current?.version ?? event.version;
             const sheetPayloads: SheetUpdatePayload[] = [];
             const prevSheets = current?.operationalSheets;
@@ -468,6 +512,137 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
       await persistState({ ...db, events: nextEvents });
     },
     [db, persistState, persistenceMode, runServerMutation]
+  );
+
+  const updateWaiterSetupSheet = useCallback(
+    async (eventId: string, setup: WaiterSetupSheet, auditSummary?: string) => {
+      if (persistenceMode === 'postgres-api') {
+        return runServerMutation(async () => {
+          const current = db.events.find((e) => e.id === eventId);
+          const saved = await updateEventSheetOnServer(eventId, {
+            sheetType: 'waiterSetup',
+            setup,
+            expectedVersion: current?.version,
+            auditSummary,
+          });
+          setDb((prev) => ({
+            ...prev,
+            lastUpdatedAt: saved.updatedAt,
+            events: prev.events.map((e) => (e.id === saved.id ? saved : e)),
+          }));
+          setLastSavedAt(saved.updatedAt);
+          return saved;
+        });
+      }
+
+      const target = db.events.find((e) => e.id === eventId);
+      if (!target) {
+        throw new Error('Evento não encontrado.');
+      }
+      const nowIso = new Date().toISOString();
+      const updatedEvent: MiseFlowEvent = {
+        ...target,
+        updatedAt: nowIso,
+        operationalSheets: {
+          ...target.operationalSheets,
+          waiterSetup: setup,
+        },
+        ...(auditSummary
+          ? {
+              auditLog: [
+                ...target.auditLog,
+                {
+                  id: generateUniqueId('aud'),
+                  timestamp: nowIso,
+                  action: 'evento_atualizado' as const,
+                  summary: auditSummary,
+                },
+              ],
+            }
+          : {}),
+      };
+      await persistState({
+        ...db,
+        events: db.events.map((e) => (e.id === eventId ? updatedEvent : e)),
+      });
+      return updatedEvent;
+    },
+    [db, persistState, persistenceMode, runServerMutation]
+  );
+
+  const uploadWaiterAttachment = useCallback(
+    async (
+      eventId: string,
+      payload: {
+        fileName: string;
+        mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+        contentBase64: string;
+      }
+    ) => {
+      if (persistenceMode !== 'postgres-api') {
+        throw new Error('Upload de anexos requer conexão ativa com o servidor PostgreSQL.');
+      }
+      return runServerMutation(async () => {
+        const attachment = await uploadWaiterAttachmentOnServer(eventId, payload);
+        const nowIso = new Date().toISOString();
+        setDb((prev) => ({
+          ...prev,
+          lastUpdatedAt: nowIso,
+          events: prev.events.map((e) =>
+            e.id === eventId
+              ? {
+                  ...e,
+                  operationalSheets: {
+                    ...e.operationalSheets,
+                    waiterSetup: {
+                      ...e.operationalSheets.waiterSetup,
+                      attachments: [
+                        ...(e.operationalSheets.waiterSetup.attachments ?? []),
+                        attachment,
+                      ],
+                    },
+                  },
+                }
+              : e
+          ),
+        }));
+        return attachment;
+      });
+    },
+    [persistenceMode, runServerMutation]
+  );
+
+  const deleteWaiterAttachment = useCallback(
+    async (eventId: string, attachmentId: string) => {
+      if (persistenceMode !== 'postgres-api') {
+        throw new Error('Exclusão de anexos requer conexão ativa com o servidor PostgreSQL.');
+      }
+      await runServerMutation(async () => {
+        await deleteWaiterAttachmentOnServer(eventId, attachmentId);
+        const nowIso = new Date().toISOString();
+        setDb((prev) => ({
+          ...prev,
+          lastUpdatedAt: nowIso,
+          events: prev.events.map((e) =>
+            e.id === eventId
+              ? {
+                  ...e,
+                  operationalSheets: {
+                    ...e.operationalSheets,
+                    waiterSetup: {
+                      ...e.operationalSheets.waiterSetup,
+                      attachments: (e.operationalSheets.waiterSetup.attachments ?? []).filter(
+                        (a) => a.id !== attachmentId
+                      ),
+                    },
+                  },
+                }
+              : e
+          ),
+        }));
+      });
+    },
+    [persistenceMode, runServerMutation]
   );
 
   const swapEventDish = useCallback(
@@ -764,6 +939,9 @@ export function MiseFlowProvider({ children }: { children: React.ReactNode }) {
     createEvent,
     updateEvent,
     deleteEvent,
+    updateWaiterSetupSheet,
+    uploadWaiterAttachment,
+    deleteWaiterAttachment,
     swapEventDish,
     upsertClient,
     upsertPackage,

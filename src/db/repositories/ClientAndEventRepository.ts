@@ -12,6 +12,7 @@ import {
   eventProductionItems,
   eventTablewareItems,
   eventVariables,
+  eventWaiterAttachments,
   eventWaiterDrinks,
   eventWaiterSetups,
   events,
@@ -32,6 +33,7 @@ import type {
   EventStatus,
   EventVariables,
   MiseFlowEvent,
+  WaiterChecklistAttachmentMeta,
 } from '@/types';
 import type { z } from 'zod';
 import type {
@@ -209,6 +211,7 @@ export async function hydrateEventsByRows(
     tablewareRows,
     waiterSetupRows,
     waiterDrinkRows,
+    waiterAttachmentRows,
     conferenceRows,
   ] = await Promise.all([
     executor
@@ -261,6 +264,19 @@ export async function hydrateEventsByRows(
       .from(eventWaiterDrinks)
       .where(and(eq(eventWaiterDrinks.tenantId, tenantId), inArray(eventWaiterDrinks.eventId, eventIds))),
     executor
+      .select({
+        id: eventWaiterAttachments.id,
+        eventId: eventWaiterAttachments.eventId,
+        fileName: eventWaiterAttachments.fileName,
+        mimeType: eventWaiterAttachments.mimeType,
+        sizeBytes: eventWaiterAttachments.sizeBytes,
+        uploadedBy: eventWaiterAttachments.uploadedBy,
+        createdAt: eventWaiterAttachments.createdAt,
+      })
+      .from(eventWaiterAttachments)
+      .where(and(eq(eventWaiterAttachments.tenantId, tenantId), inArray(eventWaiterAttachments.eventId, eventIds)))
+      .orderBy(asc(eventWaiterAttachments.createdAt)),
+    executor
       .select()
       .from(eventFinalConferences)
       .where(and(eq(eventFinalConferences.tenantId, tenantId), inArray(eventFinalConferences.eventId, eventIds))),
@@ -290,6 +306,7 @@ export async function hydrateEventsByRows(
   const hortiMap = groupByEvent(hortiRows);
   const tablewareMap = groupByEvent(tablewareRows);
   const drinkMap = groupByEvent(waiterDrinkRows);
+  const attachmentMap = groupByEvent(waiterAttachmentRows);
 
   return eventRows.map((row) => {
     const snap = snapMap.get(row.id);
@@ -577,6 +594,14 @@ export async function hydrateEventsByRows(
             hasBartender: null,
             ruleReminder: '',
           },
+          attachments: (attachmentMap.get(row.id) ?? []).map((att) => ({
+            id: att.id,
+            fileName: att.fileName,
+            mimeType: att.mimeType,
+            sizeBytes: att.sizeBytes,
+            uploadedBy: att.uploadedBy ?? undefined,
+            createdAt: att.createdAt.toISOString(),
+          })),
         },
         finalConference: {
           eventStartedAt: conf?.eventStartedAt ?? undefined,
@@ -1622,5 +1647,109 @@ export async function deleteEventForTenant(
 
   if (deleted.length === 0) {
     throw new ConcurrencyConflictError('Evento', eventId, expectedVersion, existing.version);
+  }
+}
+
+export async function createWaiterAttachmentForEvent(
+  executor: DbExecutor,
+  tenantId: string,
+  eventId: string,
+  input: {
+    fileName: string;
+    mimeType: string;
+    contentBase64: string;
+    uploadedBy?: string;
+  }
+): Promise<WaiterChecklistAttachmentMeta> {
+  assertServerContext();
+  const [eventRow] = await executor
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.id, eventId), eq(events.tenantId, tenantId)));
+
+  if (!eventRow) {
+    throw new EntityNotFoundError('Evento', eventId);
+  }
+
+  const normalizedBase64 = input.contentBase64.replace(/\s+/g, '');
+  const sizeBytes = Buffer.from(normalizedBase64, 'base64').byteLength;
+  const id = generateUniqueId('att');
+  const now = new Date();
+
+  await executor.insert(eventWaiterAttachments).values({
+    id,
+    tenantId,
+    eventId,
+    fileName: input.fileName.trim(),
+    mimeType: input.mimeType,
+    sizeBytes,
+    contentBase64: normalizedBase64,
+    uploadedBy: input.uploadedBy ?? null,
+    createdAt: now,
+  });
+
+  return {
+    id,
+    fileName: input.fileName.trim(),
+    mimeType: input.mimeType,
+    sizeBytes,
+    uploadedBy: input.uploadedBy,
+    createdAt: now.toISOString(),
+  };
+}
+
+export async function getWaiterAttachmentForEvent(
+  executor: DbExecutor,
+  tenantId: string,
+  eventId: string,
+  attachmentId: string
+): Promise<{
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  contentBase64: string;
+} | null> {
+  assertServerContext();
+  const [row] = await executor
+    .select({
+      id: eventWaiterAttachments.id,
+      fileName: eventWaiterAttachments.fileName,
+      mimeType: eventWaiterAttachments.mimeType,
+      sizeBytes: eventWaiterAttachments.sizeBytes,
+      contentBase64: eventWaiterAttachments.contentBase64,
+    })
+    .from(eventWaiterAttachments)
+    .where(
+      and(
+        eq(eventWaiterAttachments.id, attachmentId),
+        eq(eventWaiterAttachments.eventId, eventId),
+        eq(eventWaiterAttachments.tenantId, tenantId)
+      )
+    );
+
+  return row ?? null;
+}
+
+export async function deleteWaiterAttachmentForEvent(
+  executor: DbExecutor,
+  tenantId: string,
+  eventId: string,
+  attachmentId: string
+): Promise<void> {
+  assertServerContext();
+  const deleted = await executor
+    .delete(eventWaiterAttachments)
+    .where(
+      and(
+        eq(eventWaiterAttachments.id, attachmentId),
+        eq(eventWaiterAttachments.eventId, eventId),
+        eq(eventWaiterAttachments.tenantId, tenantId)
+      )
+    )
+    .returning({ id: eventWaiterAttachments.id });
+
+  if (deleted.length === 0) {
+    throw new EntityNotFoundError('Anexo', attachmentId);
   }
 }

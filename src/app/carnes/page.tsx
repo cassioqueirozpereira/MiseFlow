@@ -1,10 +1,11 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
+import { SheetSaveBar } from '@/components/SheetSaveBar';
 import {
   Badge,
   Button,
@@ -22,8 +23,42 @@ function MeatsSheetContent() {
   const { db, updateEvent } = useMiseFlow();
   const { event, selectedEventId, setSelectedEventId } = useSelectedEvent();
   const [addRowOpen, setAddRowOpen] = useState(false);
+  const [draftState, setDraftState] = useState<{
+    baseKey: string;
+    meats: MeatSheetItem[];
+    meatDepartureForecast?: string;
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const updateMeatItem = async (
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const sheetBaseKey = event ? `${event.id}:${event.version ?? 0}:${event.updatedAt}` : '';
+  const activeDraft =
+    draftState && draftState.baseKey === sheetBaseKey ? draftState : null;
+
+  const meatItems = useMemo(
+    () => activeDraft?.meats ?? event?.operationalSheets.meats ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+  const meatDepartureForecast =
+    activeDraft?.meatDepartureForecast ?? event?.operationalSheets.meatDepartureForecast;
+
+  const hasChanges = useMemo(() => {
+    if (!event || !activeDraft) return false;
+    return (
+      JSON.stringify(activeDraft.meats) !== JSON.stringify(event.operationalSheets.meats) ||
+      (activeDraft.meatDepartureForecast ?? '') !==
+        (event.operationalSheets.meatDepartureForecast ?? '')
+    );
+  }, [activeDraft, event]);
+
+  const updateMeatItem = (
     meatId: string,
     patch: Partial<
       Pick<
@@ -33,30 +68,28 @@ function MeatsSheetContent() {
     >
   ) => {
     if (!event) return;
-    const nextMeats = event.operationalSheets.meats.map((m) =>
+    const nextMeats = meatItems.map((m) =>
       m.id === meatId ? { ...m, ...patch } : m
     );
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        meats: nextMeats,
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      meats: nextMeats,
+      meatDepartureForecast,
     });
+    setSaveError(null);
   };
 
-  const updateDepartureForecast = async (val: string) => {
+  const updateDepartureForecast = (val: string) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        meatDepartureForecast: val,
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      meats: meatItems,
+      meatDepartureForecast: val,
     });
+    setSaveError(null);
   };
 
-  const addCutLine = async (cutId: string) => {
+  const addCutLine = (cutId: string) => {
     if (!event) return;
     const cut = db.meatCuts.find((c) => c.id === cutId);
     if (!cut) return;
@@ -75,18 +108,50 @@ function MeatsSheetContent() {
       levarReserva: cut.defaultLevarReserva,
       notes: '',
     };
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        meats: [...event.operationalSheets.meats, newRow],
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      meats: [...meatItems, newRow],
+      meatDepartureForecast,
     });
+    setSaveError(null);
     setAddRowOpen(false);
   };
 
+  const handleSaveMeats = async () => {
+    if (!event || isSaving || !hasChanges) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateEvent(
+        {
+          ...event,
+          operationalSheets: {
+            ...event.operationalSheets,
+            meats: meatItems,
+            meatDepartureForecast,
+          },
+        },
+        false,
+        'Ficha de Carnes atualizada.'
+      );
+      setDraftState(null);
+      setToastMessage('Ficha de Carnes salva no servidor com sucesso!');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar Ficha de Carnes.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCancelMeats = () => {
+    if (isSaving) return;
+    setDraftState(null);
+    setSaveError(null);
+    setToastMessage('Alterações pendentes descartadas.');
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950">
@@ -120,7 +185,7 @@ function MeatsSheetContent() {
               { label: 'Dia da semana', value: getWeekdayPtBr(event.date) },
               {
                 label: 'Previsão horário de saída',
-                value: event.operationalSheets.meatDepartureForecast ?? '—',
+                value: meatDepartureForecast ?? '—',
               },
             ]}
           />
@@ -145,7 +210,7 @@ function MeatsSheetContent() {
               <input
                 id="meat-exit-time"
                 type="time"
-                value={event.operationalSheets.meatDepartureForecast ?? ''}
+                value={meatDepartureForecast ?? ''}
                 onChange={(e) => updateDepartureForecast(e.target.value)}
                 className={fieldInputClass}
               />
@@ -172,7 +237,7 @@ function MeatsSheetContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {event.operationalSheets.meats.map((meat) => (
+                  {meatItems.map((meat) => (
                     <tr
                       key={meat.id}
                       className={
@@ -247,6 +312,15 @@ function MeatsSheetContent() {
               </table>
             </div>
           </Card>
+          <SheetSaveBar
+            hasChanges={hasChanges}
+            isSaving={isSaving}
+            saveError={saveError}
+            toastMessage={toastMessage}
+            saveLabel="Salvar ficha de carnes"
+            onSave={handleSaveMeats}
+            onCancel={handleCancelMeats}
+          />
         </>
       )}
 

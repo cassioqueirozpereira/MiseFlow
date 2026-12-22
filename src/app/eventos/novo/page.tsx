@@ -249,7 +249,7 @@ export default function NewEventWizardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl min-w-0 space-y-6">
       <div>
         <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
           Cadastro Rápido de Evento

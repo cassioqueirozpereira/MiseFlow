@@ -21,6 +21,7 @@ import {
   eventTablewareItems,
   eventVariables,
   eventWaiterDrinks,
+  eventWaiterAttachments,
   eventWaiterSetups,
 } from './eventsAndSheets';
 import {
@@ -115,6 +116,7 @@ export const eventsRelations = relations(events, ({ one, many }) => ({
     references: [eventWaiterSetups.eventId],
   }),
   waiterDrinks: many(eventWaiterDrinks),
+  waiterAttachments: many(eventWaiterAttachments),
   finalConference: one(eventFinalConferences, {
     fields: [events.id],
     references: [eventFinalConferences.eventId],

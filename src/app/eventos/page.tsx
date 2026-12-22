@@ -35,7 +35,7 @@ export default function EventsListPage() {
   }, [db.events, query, statusFilter]);
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
@@ -110,7 +110,7 @@ export default function EventsListPage() {
           return (
             <Card key={evt.id} className="p-4 sm:p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/eventos/${evt.id}`}

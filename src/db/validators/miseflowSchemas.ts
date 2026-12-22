@@ -482,6 +482,49 @@ export const WaiterDrinkItemSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const WaiterChecklistTaskConfigSchema = z.object({
+  tableSetupDeadline: z.string().optional(),
+  flavoredWaterDeadline: z.string().optional(),
+  drinksServiceStartTime: z.string().optional(),
+  fingerFoodEnabled: z.boolean(),
+  fingerFoodStartTime: z.string().optional(),
+  fingerFoodQuantity: z.string().optional(),
+  cakeEnabled: z.boolean(),
+  cakeTriggerMode: z.enum(['time', 'event']),
+  cakeStartTime: z.string().optional(),
+  cakeTriggerEvent: z.string().optional(),
+  fieldSources: z
+    .object({
+      fingerFoodEnabled: WaiterFieldOriginSchema.optional(),
+    })
+    .optional(),
+});
+
+export const WaiterChecklistExecutionSchema = z.object({
+  checked: z.boolean(),
+  checkedAt: z.string().optional(),
+  checkedBy: z.string().optional(),
+  delayReason: z.string().optional(),
+});
+
+export const WaiterChecklistAttachmentMetaSchema = z.object({
+  id: z.string().min(1),
+  fileName: z.string().min(1),
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().min(0),
+  uploadedBy: z.string().optional(),
+  createdAt: z.string().min(1),
+});
+
+export const UploadWaiterAttachmentRequestSchema = z.object({
+  fileName: z.string().trim().min(1, 'Nome do arquivo é obrigatório.').max(200),
+  mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+  contentBase64: z
+    .string()
+    .min(1, 'Conteúdo do arquivo é obrigatório.')
+    .max(5_200_000, 'Arquivo excede o limite máximo permitido (aprox. 3,8 MB).'),
+});
+
 export const WaiterSetupSheetSchema = z.object({
   waitersAssigned: z.string(),
   stewardsAssigned: z.string(),
@@ -498,6 +541,7 @@ export const WaiterSetupSheetSchema = z.object({
     hasWineGlass: z.boolean(),
     sousplastSource: z.enum(['elcio', 'decoracao', 'nao_usa']),
     napkinSource: z.enum(['elcio', 'decoracao', 'nao_usa']),
+    napkinFold: z.string().optional(),
     napkinOrnament: z.enum(['pata_de_vaca', 'envelope', 'ver_no_local', 'nao_definido']),
     menuDisplay: z.enum(['envelope', 'por_mesa', 'nao_definido']),
     hasBemCasado: z.boolean(),
@@ -565,6 +609,8 @@ export const WaiterSetupSheetSchema = z.object({
     otherOption: z.string().optional(),
   }),
   maitreInstructions: z.object({
+    maitreName: z.string().optional(),
+    waitersTeam: z.array(z.string()).optional(),
     cerimonialName: z.string().optional(),
     standardChecklistNotes: z.array(z.string()),
     staffKit: z.object({
@@ -574,7 +620,10 @@ export const WaiterSetupSheetSchema = z.object({
       paperNapkins: z.string(),
       serveNonAlcoholicToStaff: z.boolean(),
     }),
+    checklistConfig: WaiterChecklistTaskConfigSchema.optional(),
+    checklistExecutions: z.record(z.string(), WaiterChecklistExecutionSchema).optional(),
   }),
+  attachments: z.array(WaiterChecklistAttachmentMetaSchema).optional(),
   drinksServed: z.array(WaiterDrinkItemSchema),
   danceFloorBar: z.object({
     setupBar: z.boolean(),

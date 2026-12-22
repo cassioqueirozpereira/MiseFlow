@@ -499,6 +499,38 @@ export interface WaiterDrinkItem {
   notes?: string;
 }
 
+export interface WaiterChecklistTaskConfig {
+  tableSetupDeadline?: string;
+  flavoredWaterDeadline?: string;
+  drinksServiceStartTime?: string;
+  fingerFoodEnabled: boolean;
+  fingerFoodStartTime?: string;
+  fingerFoodQuantity?: string;
+  cakeEnabled: boolean;
+  cakeTriggerMode: 'time' | 'event';
+  cakeStartTime?: string;
+  cakeTriggerEvent?: string;
+  fieldSources?: {
+    fingerFoodEnabled?: WaiterFieldOrigin;
+  };
+}
+
+export interface WaiterChecklistExecution {
+  checked: boolean;
+  checkedAt?: string;
+  checkedBy?: string;
+  delayReason?: string;
+}
+
+export interface WaiterChecklistAttachmentMeta {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedBy?: string;
+  createdAt: string;
+}
+
 export interface WaiterSetupSheet {
   waitersAssigned: string;
   stewardsAssigned: string;
@@ -516,6 +548,7 @@ export interface WaiterSetupSheet {
     hasWineGlass: boolean;
     sousplastSource: 'elcio' | 'decoracao' | 'nao_usa';
     napkinSource: 'elcio' | 'decoracao' | 'nao_usa';
+    napkinFold?: string;
     napkinOrnament: 'pata_de_vaca' | 'envelope' | 'ver_no_local' | 'nao_definido';
     menuDisplay: 'envelope' | 'por_mesa' | 'nao_definido';
     hasBemCasado: boolean;
@@ -567,6 +600,8 @@ export interface WaiterSetupSheet {
   };
   /** Atenção Maître e Staff */
   maitreInstructions: {
+    maitreName?: string;
+    waitersTeam?: string[];
     cerimonialName?: string;
     standardChecklistNotes: string[];
     staffKit: {
@@ -576,7 +611,11 @@ export interface WaiterSetupSheet {
       paperNapkins: string;
       serveNonAlcoholicToStaff: boolean;
     };
+    checklistConfig?: WaiterChecklistTaskConfig;
+    checklistExecutions?: Record<string, WaiterChecklistExecution>;
   };
+  /** Anexos complementares do checklist (PDF ou imagens) */
+  attachments?: WaiterChecklistAttachmentMeta[];
   /** Bebidas servidas */
   drinksServed: WaiterDrinkItem[];
   /** Bar na pista & Recepção cerimônia */

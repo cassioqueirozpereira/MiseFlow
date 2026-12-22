@@ -1,16 +1,17 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
+import { SheetSaveBar } from '@/components/SheetSaveBar';
 import {
   Badge,
   Card,
   PendingQuantityBadge,
   fieldInputClass,
 } from '@/components/ui/primitives';
-import type { TablewareCategory } from '@/types';
+import type { TablewareCategory, TablewareSheetItem } from '@/types';
 
 const CATEGORY_ORDER: Array<{ key: TablewareCategory; label: string }> = [
   { key: 'mesa_posta', label: 'Mesa Posta' },
@@ -27,13 +28,50 @@ function TablewareContent() {
   const { db, updateEvent } = useMiseFlow();
   const { event, selectedEventId, setSelectedEventId } = useSelectedEvent();
   const [catFilter, setCatFilter] = useState<TablewareCategory | 'todos'>('todos');
+  const [draftState, setDraftState] = useState<{
+    baseKey: string;
+    tableware: TablewareSheetItem[];
+    deliveryLabel?: string;
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const sheetBaseKey = event ? `${event.id}:${event.version ?? 0}:${event.updatedAt}` : '';
+  const activeDraft =
+    draftState && draftState.baseKey === sheetBaseKey ? draftState : null;
+
+  const tablewareItems = useMemo(
+    () => activeDraft?.tableware ?? event?.operationalSheets.tableware ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+  const deliveryLabel =
+    activeDraft !== null
+      ? activeDraft.deliveryLabel
+      : event?.operationalSheets.waiterSetup.deliveryLabel;
+
+  const hasChanges = useMemo(() => {
+    if (!event || !activeDraft) return false;
+    return (
+      JSON.stringify(activeDraft.tableware) !==
+        JSON.stringify(event.operationalSheets.tableware) ||
+      (activeDraft.deliveryLabel ?? '') !==
+        (event.operationalSheets.waiterSetup.deliveryLabel ?? '')
+    );
+  }, [activeDraft, event]);
 
   const productMap = useMemo(
     () => new Map(db.products.map((p) => [p.id, p])),
     [db.products]
   );
 
-  const updateRow = async (
+  const updateRow = (
     itemId: string,
     patch: {
       checked?: boolean;
@@ -43,29 +81,58 @@ function TablewareContent() {
     }
   ) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        tableware: event.operationalSheets.tableware.map((i) =>
-          i.id === itemId ? { ...i, ...patch } : i
-        ),
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      tableware: tablewareItems.map((i) => (i.id === itemId ? { ...i, ...patch } : i)),
+      deliveryLabel,
     });
+    setSaveError(null);
   };
 
-  const updateDelivery = async (val: string) => {
+  const updateDelivery = (val: string) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        waiterSetup: {
-          ...event.operationalSheets.waiterSetup,
-          deliveryLabel: val,
-        },
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      tableware: tablewareItems,
+      deliveryLabel: val,
     });
+    setSaveError(null);
+  };
+
+  const handleSaveTableware = async () => {
+    if (!event || isSaving || !hasChanges) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateEvent(
+        {
+          ...event,
+          operationalSheets: {
+            ...event.operationalSheets,
+            tableware: tablewareItems,
+            waiterSetup: {
+              ...event.operationalSheets.waiterSetup,
+              deliveryLabel,
+            },
+          },
+        },
+        false,
+        'Ficha de Louças e Utensílios atualizada.'
+      );
+      setDraftState(null);
+      setToastMessage('Ficha de Louças salva no servidor com sucesso!');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar Ficha de Louças.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCancelTableware = () => {
+    if (isSaving) return;
+    setDraftState(null);
+    setSaveError(null);
+    setToastMessage('Alterações pendentes descartadas.');
   };
 
   const grouped = useMemo(() => {
@@ -78,13 +145,13 @@ function TablewareContent() {
     return targetCats
       .map((c) => ({
         ...c,
-        items: event.operationalSheets.tableware.filter((i) => i.category === c.key),
+        items: tablewareItems.filter((i) => i.category === c.key),
       }))
       .filter((g) => g.items.length > 0);
-  }, [event, catFilter]);
+  }, [event, tablewareItems, catFilter]);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="no-print">
         <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950">
           5.5 Ficha de Louças e Utensílios
@@ -114,7 +181,7 @@ function TablewareContent() {
             extraFields={[
               {
                 label: 'Entrega',
-                value: event.operationalSheets.waiterSetup.deliveryLabel ?? 'Conforme horário',
+                value: deliveryLabel ?? 'Conforme horário',
               },
             ]}
           />
@@ -127,7 +194,7 @@ function TablewareContent() {
               <input
                 id="louca-entrega"
                 type="text"
-                value={event.operationalSheets.waiterSetup.deliveryLabel ?? ''}
+                value={deliveryLabel ?? ''}
                 onChange={(e) => updateDelivery(e.target.value)}
                 placeholder="Ex.: Sexta-feira 14h / Sábado manhã"
                 className={fieldInputClass}
@@ -151,7 +218,7 @@ function TablewareContent() {
                 catFilter === 'todos' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700'
               }`}
             >
-              Todas ({event.operationalSheets.tableware.length})
+              Todas ({tablewareItems.length})
             </button>
             {CATEGORY_ORDER.map((c) => (
               <button
@@ -276,6 +343,15 @@ function TablewareContent() {
               </Card>
             ))}
           </div>
+          <SheetSaveBar
+            hasChanges={hasChanges}
+            isSaving={isSaving}
+            saveError={saveError}
+            toastMessage={toastMessage}
+            saveLabel="Salvar louças e entrega"
+            onSave={handleSaveTableware}
+            onCancel={handleCancelTableware}
+          />
         </>
       )}
     </div>

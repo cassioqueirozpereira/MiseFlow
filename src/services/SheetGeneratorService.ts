@@ -490,6 +490,7 @@ export function generateOperationalSheets(
   const isEvangelical = input.variables.publicProfileId === 'perfil_evangelico';
   const hasFlavoredWater = selectedDishes.some((d) => d.id === 'dish_agua_saborizada');
   const hasIcedTea = selectedDishes.some((d) => d.id === 'dish_cha_gelado');
+  const hasFingerFood = selectedDishes.some((d) => d.courseCategory === 'finger_food');
   const hasCoffeeTable = selectedDishes.some(
     (d) => d.id === 'dish_mesa_cafe_petit_four' || d.courseCategory === 'mesa_cafe'
   );
@@ -646,8 +647,32 @@ export function generateOperationalSheets(
           return drink;
         });
 
+        const prevChecklistConfig = prevWaiter.maitreInstructions.checklistConfig;
+        const resolvedFingerFoodEnabled = resolveWaiterTrackedField(
+          prevChecklistConfig?.fingerFoodEnabled ?? hasFingerFood,
+          prevChecklistConfig?.fieldSources?.fingerFoodEnabled,
+          hasFingerFood
+        );
+
         return {
           ...prevWaiter,
+          maitreInstructions: {
+            ...prevWaiter.maitreInstructions,
+            checklistConfig: {
+              ...prevChecklistConfig,
+              fingerFoodEnabled: resolvedFingerFoodEnabled.value,
+              cakeEnabled: prevChecklistConfig?.cakeEnabled ?? true,
+              cakeTriggerMode: prevChecklistConfig?.cakeTriggerMode ?? 'event',
+              ...(resolvedFingerFoodEnabled.origin
+                ? {
+                    fieldSources: {
+                      ...prevChecklistConfig?.fieldSources,
+                      fingerFoodEnabled: resolvedFingerFoodEnabled.origin,
+                    },
+                  }
+                : {}),
+            },
+          },
           tableSetup: {
             ...prevWaiter.tableSetup,
             glassType: resolvedGlassType,
@@ -773,6 +798,8 @@ export function generateOperationalSheets(
           selectedOptionName: lateNightDish?.name,
         },
         maitreInstructions: {
+          maitreName: '',
+          waitersTeam: [''],
           standardChecklistNotes: [
             'Se apresentar para cerimonial como responsável pela frente de salão e tudo que precisar se direcionar a você e você delega para o restante da equipe.',
             'Avisar a cozinha dos horários com precisão de entradas e jantar.',
@@ -784,6 +811,16 @@ export function generateOperationalSheets(
             paperNapkins: 'Guardanapo de papel',
             serveNonAlcoholicToStaff: true,
           },
+          checklistConfig: {
+            fingerFoodEnabled: hasFingerFood,
+            cakeEnabled: true,
+            cakeTriggerMode: 'event',
+            cakeTriggerEvent: 'Depois dos Parabéns',
+            fieldSources: {
+              fingerFoodEnabled: 'auto',
+            },
+          },
+          checklistExecutions: {},
         },
         drinksServed: defaultDrinks,
         danceFloorBar: {

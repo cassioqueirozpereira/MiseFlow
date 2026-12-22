@@ -457,7 +457,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div>
         <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
           Configurações e Cadastros Base
@@ -536,7 +536,7 @@ export default function SettingsPage() {
                 </li>
               ))}
             </ul>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={newProfileName}
@@ -570,7 +570,7 @@ export default function SettingsPage() {
                 </li>
               ))}
             </ul>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={newClimateName}
@@ -595,7 +595,7 @@ export default function SettingsPage() {
                 </Badge>
               ))}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={newEventTypeName}
@@ -626,14 +626,14 @@ export default function SettingsPage() {
                 </li>
               ))}
             </ul>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
                 type="text"
                 value={newMarginName}
                 onChange={(e) => setNewMarginName(e.target.value)}
                 placeholder="Descrição (ex.: Casamento +300)"
                 aria-label="Descrição da margem"
-                className={fieldInputClass}
+                className={`${fieldInputClass} min-w-0 flex-1`}
               />
               <input
                 type="number"
@@ -699,7 +699,7 @@ export default function SettingsPage() {
             </Button>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-xs font-bold uppercase text-slate-700">
                 <tr>
@@ -789,7 +789,7 @@ export default function SettingsPage() {
             </Button>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-xs font-bold uppercase text-slate-700">
                 <tr>
@@ -844,7 +844,7 @@ export default function SettingsPage() {
             </Button>
           </div>
 
-          <div tabIndex={0} role="region" aria-label="Lista de clientes" className="overflow-x-auto rounded-xl border border-slate-200">
+          <div tabIndex={0} role="region" aria-label="Lista de clientes" className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-xs font-bold uppercase text-slate-700">
                 <tr>
@@ -1169,7 +1169,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 uppercase text-slate-600">
                       <tr>
@@ -1287,7 +1287,7 @@ export default function SettingsPage() {
           <FieldGroup label="Nome do produto" htmlFor="npd-name" required>
             <input id="npd-name" name="name" type="text" required className={fieldInputClass} />
           </FieldGroup>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FieldGroup label="Categoria" htmlFor="npd-cat">
               <select id="npd-cat" name="category" className={fieldInputClass}>
                 {Object.entries(PRODUCT_CATEGORY_LABELS).map(([k, label]) => (
@@ -1330,7 +1330,7 @@ export default function SettingsPage() {
           <FieldGroup label="Nome da preparação" htmlFor="npp-name" required>
             <input id="npp-name" name="name" type="text" required className={fieldInputClass} />
           </FieldGroup>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FieldGroup label="Categoria" htmlFor="npp-cat">
               <select id="npp-cat" name="category" className={fieldInputClass}>
                 {Object.entries(PREP_CATEGORY_LABELS).map(([k, label]) => (

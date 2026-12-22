@@ -580,6 +580,26 @@ export const eventWaiterDrinks = pgTable(
   (table) => [index('evt_waiter_drinks_tenant_event_idx').on(table.tenantId, table.eventId)]
 );
 
+export const eventWaiterAttachments = pgTable(
+  'event_waiter_attachments',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    contentBase64: text('content_base64').notNull(),
+    uploadedBy: text('uploaded_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('evt_waiter_attach_tenant_event_idx').on(table.tenantId, table.eventId)]
+);
+
 // 5.7 Conferência Final de Evento
 export const eventFinalConferences = pgTable(
   'event_final_conferences',

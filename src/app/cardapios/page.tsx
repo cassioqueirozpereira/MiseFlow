@@ -311,7 +311,7 @@ export default function MenusAndPackagesPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
@@ -421,7 +421,7 @@ export default function MenusAndPackagesPage() {
 
             {/* Alternância entre Seleção de Opções e Edição do Catálogo do Pacote */}
             <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist">
+              <div className="flex flex-wrap sm:inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
                 <button
                   type="button"
                   role="tab"

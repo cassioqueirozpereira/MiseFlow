@@ -1,10 +1,11 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { EventPickerBar, useSelectedEvent } from '@/components/EventPickerBar';
 import { useMiseFlow } from '@/components/MiseFlowProvider';
 import { PrintSheetHeader } from '@/components/PrintSheetHeader';
+import { SheetSaveBar } from '@/components/SheetSaveBar';
 import {
   Badge,
   Card,
@@ -26,58 +27,128 @@ function InsumosContent() {
   const [tab, setTab] = useState<InsumosTab>('seco');
   const [scope, setScope] = useState<ItemScopeFilter>('todos');
   const [search, setSearch] = useState('');
+  const [draftState, setDraftState] = useState<{
+    baseKey: string;
+    dryGoods: DryChecklistItem[];
+    coldChamber: ColdChamberChecklistItem[];
+    hortifruti: HortifrutiChecklistItem[];
+  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const sheetBaseKey = event ? `${event.id}:${event.version ?? 0}:${event.updatedAt}` : '';
+  const activeDraft =
+    draftState && draftState.baseKey === sheetBaseKey ? draftState : null;
+
+  const dryGoodsItems = useMemo(
+    () => activeDraft?.dryGoods ?? event?.operationalSheets.dryGoods ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+  const coldChamberItems = useMemo(
+    () => activeDraft?.coldChamber ?? event?.operationalSheets.coldChamber ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+  const hortifrutiItems = useMemo(
+    () => activeDraft?.hortifruti ?? event?.operationalSheets.hortifruti ?? [],
+    [activeDraft, event?.operationalSheets]
+  );
+
+  const hasChanges = useMemo(() => {
+    if (!event || !activeDraft) return false;
+    return (
+      JSON.stringify(activeDraft.dryGoods) !== JSON.stringify(event.operationalSheets.dryGoods) ||
+      JSON.stringify(activeDraft.coldChamber) !==
+        JSON.stringify(event.operationalSheets.coldChamber) ||
+      JSON.stringify(activeDraft.hortifruti) !== JSON.stringify(event.operationalSheets.hortifruti)
+    );
+  }, [activeDraft, event]);
 
   const productMap = useMemo(
     () => new Map(db.products.map((p) => [p.id, p])),
     [db.products]
   );
 
-  const patchDry = async (
+  const patchDry = (
     itemId: string,
     patch: Partial<Pick<DryChecklistItem, 'separated' | 'checked' | 'selectedVariant' | 'notes'>>
   ) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        dryGoods: event.operationalSheets.dryGoods.map((i) =>
-          i.id === itemId ? { ...i, ...patch } : i
-        ),
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      dryGoods: dryGoodsItems.map((i) => (i.id === itemId ? { ...i, ...patch } : i)),
+      coldChamber: coldChamberItems,
+      hortifruti: hortifrutiItems,
     });
+    setSaveError(null);
   };
 
-  const patchCold = async (
+  const patchCold = (
     itemId: string,
     patch: Partial<Pick<ColdChamberChecklistItem, 'separated' | 'checked' | 'selectedVariant' | 'notes'>>
   ) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        coldChamber: event.operationalSheets.coldChamber.map((i) =>
-          i.id === itemId ? { ...i, ...patch } : i
-        ),
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      dryGoods: dryGoodsItems,
+      coldChamber: coldChamberItems.map((i) => (i.id === itemId ? { ...i, ...patch } : i)),
+      hortifruti: hortifrutiItems,
     });
+    setSaveError(null);
   };
 
-  const patchHorti = async (
+  const patchHorti = (
     itemId: string,
     patch: Partial<Pick<HortifrutiChecklistItem, 'separated' | 'checked' | 'notes'>>
   ) => {
     if (!event) return;
-    await updateEvent({
-      ...event,
-      operationalSheets: {
-        ...event.operationalSheets,
-        hortifruti: event.operationalSheets.hortifruti.map((i) =>
-          i.id === itemId ? { ...i, ...patch } : i
-        ),
-      },
+    setDraftState({
+      baseKey: sheetBaseKey,
+      dryGoods: dryGoodsItems,
+      coldChamber: coldChamberItems,
+      hortifruti: hortifrutiItems.map((i) => (i.id === itemId ? { ...i, ...patch } : i)),
     });
+    setSaveError(null);
+  };
+
+  const handleSaveInsumos = async () => {
+    if (!event || isSaving || !hasChanges) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateEvent(
+        {
+          ...event,
+          operationalSheets: {
+            ...event.operationalSheets,
+            dryGoods: dryGoodsItems,
+            coldChamber: coldChamberItems,
+            hortifruti: hortifrutiItems,
+          },
+        },
+        false,
+        'Checklists de Insumos e Hortifrúti atualizados.'
+      );
+      setDraftState(null);
+      setToastMessage('Checklists de Insumos salvos no servidor com sucesso!');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar checklists de insumos.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCancelInsumos = () => {
+    if (isSaving) return;
+    setDraftState(null);
+    setSaveError(null);
+    setToastMessage('Alterações pendentes descartadas.');
   };
 
   const sections = useMemo(() => {
@@ -99,21 +170,21 @@ function InsumosContent() {
           key: 'insumos_secos',
           title: 'Check List Insumos Secos',
           items: filterFn(
-            event.operationalSheets.dryGoods.filter((i) => i.section === 'insumos_secos')
+            dryGoodsItems.filter((i) => i.section === 'insumos_secos')
           ),
         },
         {
           key: 'acessorios',
           title: 'Check List Acessórios',
           items: filterFn(
-            event.operationalSheets.dryGoods.filter((i) => i.section === 'acessorios')
+            dryGoodsItems.filter((i) => i.section === 'acessorios')
           ),
         },
         {
           key: 'esporadicos',
           title: 'Esporádicos',
           items: filterFn(
-            event.operationalSheets.dryGoods.filter((i) => i.section === 'esporadicos')
+            dryGoodsItems.filter((i) => i.section === 'esporadicos')
           ),
         },
       ].filter((s) => s.items.length > 0);
@@ -125,21 +196,21 @@ function InsumosContent() {
           key: 'insumos_umidos',
           title: 'Check List Insumos Úmidos (Câmara Fria)',
           items: filterFn(
-            event.operationalSheets.coldChamber.filter((i) => i.section === 'insumos_umidos')
+            coldChamberItems.filter((i) => i.section === 'insumos_umidos')
           ),
         },
         {
           key: 'bebidas',
           title: 'Bebidas (Câmara Fria)',
           items: filterFn(
-            event.operationalSheets.coldChamber.filter((i) => i.section === 'bebidas')
+            coldChamberItems.filter((i) => i.section === 'bebidas')
           ),
         },
         {
           key: 'gelo',
           title: 'Gelo',
           items: filterFn(
-            event.operationalSheets.coldChamber.filter((i) => i.section === 'gelo')
+            coldChamberItems.filter((i) => i.section === 'gelo')
           ),
         },
       ].filter((s) => s.items.length > 0);
@@ -149,10 +220,10 @@ function InsumosContent() {
       {
         key: 'strapasson',
         title: 'Ficha Strapasson — Saladas & Hortifrúti',
-        items: filterFn(event.operationalSheets.hortifruti),
+        items: filterFn(hortifrutiItems),
       },
     ].filter((s) => s.items.length > 0);
-  }, [event, tab, scope, search]);
+  }, [event, dryGoodsItems, coldChamberItems, hortifrutiItems, tab, scope, search]);
 
   const tabTitle =
     tab === 'seco'
@@ -162,7 +233,7 @@ function InsumosContent() {
         : 'Ficha Strapasson — Hortifrúti & Saladas';
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="no-print">
         <h1 id="main-heading" tabIndex={-1} className="text-2xl font-bold tracking-tight text-slate-950">
           5.3 / 5.4 Checklists de Insumos e Hortifrúti
@@ -199,7 +270,7 @@ function InsumosContent() {
               tab === 'seco' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700'
             }`}
           >
-            5.3 Secos &amp; Acessórios ({event?.operationalSheets.dryGoods.length ?? 0})
+            5.3 Secos &amp; Acessórios ({dryGoodsItems.length})
           </button>
           <button
             type="button"
@@ -212,7 +283,7 @@ function InsumosContent() {
                 : 'bg-white border border-slate-200 text-slate-700'
             }`}
           >
-            5.4 Câmara Fria ({event?.operationalSheets.coldChamber.length ?? 0})
+            5.4 Câmara Fria ({coldChamberItems.length})
           </button>
           <button
             type="button"
@@ -225,7 +296,7 @@ function InsumosContent() {
                 : 'bg-white border border-slate-200 text-slate-700'
             }`}
           >
-            Strapasson Hortifrúti ({event?.operationalSheets.hortifruti.length ?? 0})
+            Strapasson Hortifrúti ({hortifrutiItems.length})
           </button>
         </div>
 
@@ -404,6 +475,18 @@ function InsumosContent() {
           </div>
         </Card>
       ))}
+
+      {event && (
+        <SheetSaveBar
+          hasChanges={hasChanges}
+          isSaving={isSaving}
+          saveError={saveError}
+          toastMessage={toastMessage}
+          saveLabel="Salvar checklists de insumos"
+          onSave={handleSaveInsumos}
+          onCancel={handleCancelInsumos}
+        />
+      )}
     </div>
   );
 }

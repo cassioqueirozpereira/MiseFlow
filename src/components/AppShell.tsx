@@ -11,6 +11,7 @@ import {
   Flame,
   Layers,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Package,
@@ -146,6 +147,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     await logout();
     router.replace('/login');
   };
+
+  const isRedirectingToAuth =
+    isHydrated && persistenceMode === 'postgres-api' && !auth.authenticated && !isAuthRoute;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col lg:flex-row print:block bg-slate-50 text-slate-950">
@@ -296,7 +300,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Área principal */}
       <main id="main-content" className="flex-1 min-w-0 w-full">
-        <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
+        <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+          {!isHydrated || isRedirectingToAuth ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex min-h-[55vh] flex-col items-center justify-center gap-3 text-slate-600"
+            >
+              <Loader2 className="h-7 w-7 animate-spin text-amber-600" aria-hidden="true" />
+              <p className="text-sm font-medium">
+                {isRedirectingToAuth
+                  ? 'Verificando sessão...'
+                  : 'Carregando dados do servidor...'}
+              </p>
+            </div>
+          ) : (
+            children
+          )}
+        </div>
       </main>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button, Card } from '@/components/ui/primitives';
+import { MAX_WAITER_ATTACHMENTS_PER_EVENT } from '@/lib/attachmentSecurity';
 import {
   prepareAttachmentForUpload,
   type SupportedAttachmentMime,
@@ -48,12 +49,25 @@ export function WaiterAttachmentsPanel({
   const [previewAttachment, setPreviewAttachment] =
     useState<WaiterChecklistAttachmentMeta | null>(null);
 
+  const limitReached = attachments.length >= MAX_WAITER_ATTACHMENTS_PER_EVENT;
+
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    if (attachments.length + files.length > MAX_WAITER_ATTACHMENTS_PER_EVENT) {
+      const remaining = Math.max(0, MAX_WAITER_ATTACHMENTS_PER_EVENT - attachments.length);
+      const msg =
+        remaining === 0
+          ? `Limite máximo de ${MAX_WAITER_ATTACHMENTS_PER_EVENT} anexos por evento atingido. Remova um anexo antes de enviar outro.`
+          : `Você selecionou ${files.length} arquivo(s), mas este evento comporta no máximo ${MAX_WAITER_ATTACHMENTS_PER_EVENT} anexos (restam ${remaining}).`;
+      setLocalError(msg);
+      onErrorMessage?.(msg);
+      return;
+    }
     setUploadingFiles(true);
     setLocalError(null);
     try {
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         const prepared = await prepareAttachmentForUpload(file);
         await onUploadAttachment(prepared);
       }
@@ -74,20 +88,31 @@ export function WaiterAttachmentsPanel({
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm sm:text-base font-bold uppercase tracking-wide text-slate-950">
               <Paperclip className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
-              Anexos Complementares (PDF / Fotos JPEG)
+              Anexos Complementares (PDF / Fotos JPEG) — {attachments.length}/
+              {MAX_WAITER_ATTACHMENTS_PER_EVENT}
             </h2>
             <p className="text-xs text-slate-600">{description}</p>
           </div>
 
           {persistenceMode === 'postgres-api' && (
-            <label className="no-print inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer shrink-0">
+            <label
+              className={`no-print inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold shrink-0 ${
+                limitReached || uploadingFiles
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'bg-slate-900 text-white hover:bg-slate-800 cursor-pointer'
+              }`}
+            >
               <Upload className="h-4 w-4" aria-hidden="true" />
-              {uploadingFiles ? 'Enviando...' : 'Anexar arquivo(s)'}
+              {uploadingFiles
+                ? 'Enviando...'
+                : limitReached
+                  ? `Limite atingido (${MAX_WAITER_ATTACHMENTS_PER_EVENT}/${MAX_WAITER_ATTACHMENTS_PER_EVENT})`
+                  : 'Anexar arquivo(s)'}
               <input
                 type="file"
                 multiple
                 accept="application/pdf,image/jpeg,image/png,image/webp"
-                disabled={uploadingFiles}
+                disabled={uploadingFiles || limitReached}
                 onChange={(e) => {
                   void handleFilesSelected(e.target.files);
                   e.target.value = '';

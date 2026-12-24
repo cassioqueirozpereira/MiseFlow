@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createWaiterAttachmentForEvent } from '@/db/repositories';
 import { UploadWaiterAttachmentRequestSchema } from '@/db/validators/miseflowSchemas';
+import {
+  MAX_WAITER_ATTACHMENT_BYTES,
+  verifyAttachmentMagicBytes,
+} from '@/lib/attachmentSecurity';
 import { handleApiError, parseJsonBody, requireAuthenticatedContext } from '../../../_utils';
 
 interface RouteContext {
@@ -8,8 +12,6 @@ interface RouteContext {
 }
 
 export const maxDuration = 30;
-
-const MAX_DECODED_BYTES = 3_800_000;
 
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
@@ -25,11 +27,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
       );
     }
 
-    const sizeBytes = Buffer.from(normalizedBase64, 'base64').byteLength;
-    if (sizeBytes <= 0 || sizeBytes > MAX_DECODED_BYTES) {
+    const buffer = Buffer.from(normalizedBase64, 'base64');
+    if (buffer.byteLength <= 0 || buffer.byteLength > MAX_WAITER_ATTACHMENT_BYTES) {
       return NextResponse.json(
         {
           error: 'Tamanho do arquivo inválido ou acima do limite permitido (3,8 MB).',
+          code: 'VALIDATION_ERROR',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!verifyAttachmentMagicBytes(buffer, body.mimeType)) {
+      return NextResponse.json(
+        {
+          error:
+            'Arquivo inválido: o conteúdo binário não corresponde a PDF, JPEG, PNG ou WebP.',
           code: 'VALIDATION_ERROR',
         },
         { status: 400 }

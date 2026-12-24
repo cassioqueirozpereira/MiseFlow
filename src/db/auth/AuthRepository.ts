@@ -315,6 +315,9 @@ export async function loginWithPassword(
   }
 
   if (matchingRows.length > 1) {
+    await runDummyPasswordWork(input.password);
+    await recordFailedLoginAttempt(executor, emailLimitKey);
+    await recordFailedLoginAttempt(executor, ipLimitKey);
     throw new UnauthenticatedError(
       'E-mail associado a múltiplas empresas. Informe o identificador da empresa.'
     );

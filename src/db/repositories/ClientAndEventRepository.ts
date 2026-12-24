@@ -52,7 +52,14 @@ import {
   ConcurrencyConflictError,
   DuplicateEntityError,
   EntityNotFoundError,
+  ServerValidationError,
 } from './errors';
+import {
+  MAX_WAITER_ATTACHMENTS_PER_EVENT,
+  MAX_WAITER_ATTACHMENT_BYTES,
+  verifyAttachmentMagicBytes,
+  type AllowedAttachmentMime,
+} from '@/lib/attachmentSecurity';
 import { assertServerContext, ensureTenantExists, type DbExecutor } from './tenantContext';
 
 export type CreateEventRequest = z.infer<typeof CreateEventRequestSchema>;
@@ -1656,46 +1663,82 @@ export async function createWaiterAttachmentForEvent(
   eventId: string,
   input: {
     fileName: string;
-    mimeType: string;
+    mimeType: AllowedAttachmentMime;
     contentBase64: string;
     uploadedBy?: string;
   }
 ): Promise<WaiterChecklistAttachmentMeta> {
   assertServerContext();
-  const [eventRow] = await executor
-    .select({ id: events.id })
-    .from(events)
-    .where(and(eq(events.id, eventId), eq(events.tenantId, tenantId)));
-
-  if (!eventRow) {
-    throw new EntityNotFoundError('Evento', eventId);
+  const normalizedBase64 = input.contentBase64.replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalizedBase64)) {
+    throw new ServerValidationError('Conteúdo base64 do anexo inválido.');
   }
 
-  const normalizedBase64 = input.contentBase64.replace(/\s+/g, '');
-  const sizeBytes = Buffer.from(normalizedBase64, 'base64').byteLength;
-  const id = generateUniqueId('att');
-  const now = new Date();
+  const buffer = Buffer.from(normalizedBase64, 'base64');
+  const sizeBytes = buffer.byteLength;
+  if (sizeBytes <= 0 || sizeBytes > MAX_WAITER_ATTACHMENT_BYTES) {
+    throw new ServerValidationError(
+      'Tamanho do arquivo inválido ou acima do limite permitido (3,8 MB).'
+    );
+  }
 
-  await executor.insert(eventWaiterAttachments).values({
-    id,
-    tenantId,
-    eventId,
-    fileName: input.fileName.trim(),
-    mimeType: input.mimeType,
-    sizeBytes,
-    contentBase64: normalizedBase64,
-    uploadedBy: input.uploadedBy ?? null,
-    createdAt: now,
+  if (!verifyAttachmentMagicBytes(buffer, input.mimeType)) {
+    throw new ServerValidationError(
+      'Arquivo rejeitado: o conteúdo binário não corresponde ao tipo declarado (PDF/JPEG/PNG/WebP).'
+    );
+  }
+
+  return executor.transaction(async (tx) => {
+    const [eventRow] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.id, eventId), eq(events.tenantId, tenantId)))
+      .for('update');
+
+    if (!eventRow) {
+      throw new EntityNotFoundError('Evento', eventId);
+    }
+
+    const existingRows = await tx
+      .select({ id: eventWaiterAttachments.id })
+      .from(eventWaiterAttachments)
+      .where(
+        and(
+          eq(eventWaiterAttachments.eventId, eventId),
+          eq(eventWaiterAttachments.tenantId, tenantId)
+        )
+      );
+
+    if (existingRows.length >= MAX_WAITER_ATTACHMENTS_PER_EVENT) {
+      throw new ServerValidationError(
+        `Limite máximo de ${MAX_WAITER_ATTACHMENTS_PER_EVENT} anexos por evento atingido. Remova um anexo antigo antes de enviar outro.`
+      );
+    }
+
+    const id = generateUniqueId('att');
+    const now = new Date();
+
+    await tx.insert(eventWaiterAttachments).values({
+      id,
+      tenantId,
+      eventId,
+      fileName: input.fileName.trim(),
+      mimeType: input.mimeType,
+      sizeBytes,
+      contentBase64: normalizedBase64,
+      uploadedBy: input.uploadedBy ?? null,
+      createdAt: now,
+    });
+
+    return {
+      id,
+      fileName: input.fileName.trim(),
+      mimeType: input.mimeType,
+      sizeBytes,
+      uploadedBy: input.uploadedBy,
+      createdAt: now.toISOString(),
+    };
   });
-
-  return {
-    id,
-    fileName: input.fileName.trim(),
-    mimeType: input.mimeType,
-    sizeBytes,
-    uploadedBy: input.uploadedBy,
-    createdAt: now.toISOString(),
-  };
 }
 
 export async function getWaiterAttachmentForEvent(

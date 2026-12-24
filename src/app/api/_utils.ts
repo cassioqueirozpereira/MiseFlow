@@ -58,12 +58,30 @@ export async function requireAuthenticatedContext(
 }
 
 export function extractClientIpKey(request: NextRequest): string {
+  const vercelForwarded = request.headers.get('x-vercel-forwarded-for');
+  if (vercelForwarded) {
+    return vercelForwarded.split(',')[0].trim().slice(0, 64) || 'unknown';
+  }
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) {
+    return realIp.slice(0, 64);
+  }
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) {
+    return cfIp.slice(0, 64);
+  }
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
-    return forwarded.split(',')[0].trim().slice(0, 64) || 'unknown';
+    const parts = forwarded
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) {
+      return rightmost.slice(0, 64);
+    }
   }
-  const realIp = request.headers.get('x-real-ip');
-  return realIp?.trim().slice(0, 64) || 'unknown';
+  return 'unknown';
 }
 
 export async function parseJsonBody<T extends z.ZodTypeAny>(
